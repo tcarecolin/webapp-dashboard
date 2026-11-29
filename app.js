@@ -1,16 +1,16 @@
 "use strict";
-/* ================= constantes & données ================= */
-const APP_VERSION = "v1.3.0";
+
+/* ===== constantes et données ===== */
+const APP_VERSION = "v1.3.1";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
 const FR_DAYS = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
-/* esc(texte) : echappement HTML systematique de toute donnee utilisateur avant
-   interpolation dans un template. Jamais de texte brut dans le DOM. */
+
 function esc(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 }
-/* fmtYmd(date) : Date locale -> "AAAA-MM-JJ" (format de stockage du config) */
+
 function fmtYmd(d) {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
@@ -28,36 +28,24 @@ const WMO = {
   82:["Averses violentes","⛈️"], 95:["Orage","⛈️"], 96:["Orage grêle","⛈️"], 99:["Orage grêle","⛈️"],
 };
 
-/* v1.2.0 : le fichier est publié sur GitHub Pages (repo public) — le jeu de démo
-   contient désormais TOUTES les données vides : aucune donnée familiale ne voyage
-   dans le HTML. Sans config chiffré déverrouillé, l'app n'affiche que des cartes
-   « missing data » et le mode démo. */
 const DEMO_CONFIG = {};
 
-/* Calendrier poubelles — les données vivent dans config.trash (chiffré), rien dans le code.
-   om = ordures ménagères · tri = bac jaune · pneus = déchèterie      */
 const TRASH_META = {
   om:    { label: "Poubelle marron", color: "#a16207", emoji: "🟫" },
   tri:   { label: "Poubelle jaune",  color: "#eab308", emoji: "🟨" },
   pneus: { label: "Pneus (déchèterie)", color: "#ec4899", emoji: "🛞" },
 };
-/* v1.1.2 : règle couleur des tags de jours (ref = couleurs des labels poubelles :
-   jaune ≤ 7 j, marron ensuite) — partagée par les boîtes et le récap */
+
 function soonColor(days) {
   return days < 8 ? "#eab308" : "#a16207";
 }
-/* v1.1.4 : libellé + couleur d'un tag poubelle : aujourd'hui (rose), demain (rouge),
-   sinon « N j » bicolore selon le seuil 7 j — partagé par les boîtes et le récap 48h */
-/* v1.2.2 : libellé + couleur du tag temporel — UNE SEULE fonction partagée par
-   toutes les cartes (poubelles, crèche, évènements) et le récap 48h : même calcul
-   aux deux endroits = copie conforme, zéro re-traitement spécifique au récap.
-   aujourd'hui (rose), demain (rouge), sinon « N j » (jaune < 8 j, marron ensuite) */
+
 function dayTag(days) {
   if (days === 0) return { txt: "<b>aujourd'hui</b>", color: "#f472b6" };
   if (days === 1) return { txt: "<b>demain</b>", color: "#dc2626" };
   return { txt: days + " j", color: soonColor(days) };
 }
-/* source des collectes : config.trash (config chiffré) — pas de repli, si vide : missing data */
+
 function trashItems(cfg) {
   const c = cfg && cfg.trash;
   return Array.isArray(c) ? c.filter(x => x && x.date).map(x => ({ date: x.date, type: String(x.type) })) : [];
@@ -85,15 +73,12 @@ function trashNext(limit, cfg) {
     .slice(0, limit || 4)
     .map(t => Object.assign(t, { days: Math.round((t.d.getTime() - today.getTime()) / 86400000) }));
 }
-/* Calendrier crèche — les données vivent dans config.creche (chiffré), rien dans le code.
-   Annotations manuelles : config chiffré, clé creche_notes[id], éditées via la popup de chaque évènement. */
-/* crèche : start = 1er jour de FERMETURE concret (déjà le lendemain du « au soir » de l'avis) — la donnée porte la date correcte, le code n'applique plus de +1 */
+
 const CRECHE_META = {
   fermeture: { color: "#f472b6", emoji: "🚫" },
   evenement: { color: "#a78bfa", emoji: "🎪" },
 };
-/* source crèche : config.creche (config chiffré), à défaut les saisies creche_user —
-   pas de repli constant, si vide : missing data */
+
 function crecheAll(cfg) {
   if (cfg && Array.isArray(cfg.creche)) return cfg.creche;
   return (cfg && cfg.creche_user) || [];
@@ -104,8 +89,7 @@ function crecheNext(limit, cfg) {
   return crecheAll(cfg)
     .map(c => {
       const s = new Date(c.start + "T00:00");
-      /* v1.2.0 (fix revue) : end absent → fallback sur start (avant : new Date("undefined…")
-         → NaN → ligne silencieusement filtrée si un import omettait le champ end). */
+
       const e = new Date((c.end || c.start) + "T23:59:59");
       return Object.assign({}, c, { s: s, e: e });
     })
@@ -118,7 +102,7 @@ function crecheNext(limit, cfg) {
     }));
 }
 
-/* ================= état ================= */
+/* ===== état ===== */
 const root = document.getElementById("root");
 const S = {
   cred: load("dash-gh-cred", {}),
@@ -129,20 +113,18 @@ const S = {
   wx: null, wxErr: null, geoEditing: false, cityDraft: "", geoErr: null,
   dirtyTimer: null, eventHint: "", trashExpanded: false,
   crecheExpanded: false, crechePopup: null, crecheDraft: "", crecheHint: "",
-  /* v1.1.4 : édition texte libre de la liste des liens */
+
   linksEditing: false, linksDraft: "",
   trashHint: "",
 };
 function load(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } }
 function save(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
-/* Session : survit au F5 (rechargement), meurt avec l'onglet (fermeture) */
+
 function sessionPwd() { try { return sessionStorage.getItem("dash-pwd"); } catch { return null; } }
 function setSessionPwd(v) { try { v ? sessionStorage.setItem("dash-pwd", v) : sessionStorage.removeItem("dash-pwd"); } catch {} }
 function ghOk() { return !!(S.cred.repo && S.cred.path && S.cred.token); }
 
-/* ================= réseau ================= */
-/* v1.2.1 : libellé du badge de synchro — utilisé par le header ET le polling
-   (mise à jour du badge sans re-render complet, cf. pollTick). */
+/* ===== réseau ===== */
 function syncLabel() {
   if (S.source !== "github") return "Mode démo";
   if (S.syncState === "syncing") return "⏳ Synchro…";
@@ -165,8 +147,7 @@ function ghHeaders(token) {
     "X-GitHub-Api-Version": "2022-11-28",
   };
 }
-/* v1.2.0 (fix revue) : chemin encodé SEGMENT PAR SEGMENT — un path contenant
-   espaces/accents cassait l'URL (\"mon dossier/config.enc\" → 404 garanti).      */
+
 function ghPath(p) { return p.split("/").map(encodeURIComponent).join("/"); }
 async function ghGet(c) {
   const url = "https://api.github.com/repos/" + c.repo + "/contents/" + ghPath(c.path) + (c.branch ? "?ref=" + encodeURIComponent(c.branch) : "");
@@ -192,15 +173,14 @@ function fetchDeploySha() {
       const d = await fetchJson("https://api.github.com/repos/" + S.cred.repo + "/commits" + q, { headers: ghHeaders(S.cred.token) });
       if (Array.isArray(d) && d[0] && d[0].sha) {
         S.deploySha = String(d[0].sha).slice(0, 7);
-        /* v1.2.3 : le hash ne s'affiche que dans le pied de page DÉVERROUILLÉ —
-           pas de render sur l'écran cadenas (focus/clavier Android). */
+
         if (!S.locked) render();
       }
-    } catch (e) { /* info optionnelle */ }
+    } catch (e) {  }
   })();
 }
 
-/* ================= crypto ================= */
+/* ===== chiffrement ===== */
 const enc = new TextEncoder();
 async function deriveKey(password, salt) {
   const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
@@ -249,8 +229,7 @@ async function decryptConfig(b64, password) {
     const plainBuf = await crypto.subtle.decrypt({ name: "AES-CBC", iv: iv }, key, cipher);
     return JSON.parse(new TextDecoder().decode(plainBuf));
   }
-  /* branche historique AES-GCM (configs d'avant le format OpenSSL) :
-     le chiffreur correspondant a ete retire, seule la lecture reste assuree */
+
   const salt = blob.slice(0, 16);
   const iv = blob.slice(16, 28);
   const cipher = blob.slice(28);
@@ -259,22 +238,13 @@ async function decryptConfig(b64, password) {
   return JSON.parse(new TextDecoder().decode(plainBuf));
 }
 
-/* ================= flux GitHub ================= */
+/* ===== données distantes ===== */
 async function loadBlob() {
   if (!ghOk()) return null;
-  /* v1.2.3 : PLUS AUCUN render NI flag busy dans loadBlob — les callers gèrent les
-     deux. Avant, le finally faisait render() : au chargement, l'écran cadenas
-     pré-tire le blob et ce render async (~300-800 ms plus tard) reconstruisait
-     tout le DOM ; sur Android le clavier venait de s'ouvrir sur le champ mot de
-     passe, le champ focusé était détruit par innerHTML → le clavier se refermait
-     (« le clavier ne s'ouvre pas / perd le focus immédiatement »). Et busy=true
-     faisait ignorer silencieusement le 1er submit pendant le pré-tirage. Le GET
-     est idempotent : c'est doUnlock qui porte son propre flag busy. */
+
   try {
     const r = await ghGet(S.cred);
-    /* v1.0.18 : on mémorise le sha du blob — indispensable pour que ghPut (écrasement)
-       soit accepté par GitHub. Oublié au port vanilla v1.0.14 : PUT systématique avec
-       sha vide → 409 permanent sur toute écriture. */
+
     S.cipherB64 = r.b64; S.sha = r.sha; S.unlockError = null;
     return r.b64;
   } catch (e) {
@@ -292,9 +262,7 @@ async function push() {
     try {
       newSha = await ghPut(S.cred, contentB64, S.sha || "", "MAJ dashboard");
     } catch (e1) {
-      /* v1.0.18 : 409 = le sha en mémoire ne correspond plus au fichier distant
-         (modif hors app : push git, autre appareil). On re-tire le sha frais et
-         on re-pousse UNE fois : comportement auto-résorbant au lieu du badge rouge. */
+
       const r = await ghGet(S.cred);
       S.cipherB64 = r.b64; S.sha = r.sha;
       newSha = await ghPut(S.cred, contentB64, S.sha, "MAJ dashboard");
@@ -307,9 +275,7 @@ async function push() {
   }
   render();
 }
-/* editConfig : applique une mutation au config puis rend. Toute ecriture passe
-   ici (re-chiffrement + push debounces 1,5 s). touchedGeo=true uniquement quand
-   la mutation touche la geo : la meteo n'est PAS re-telechargee a chaque coche. */
+
 function editConfig(fn, touchedGeo) {
   S.config = fn(S.config);
   if (S.dirtyTimer) clearTimeout(S.dirtyTimer);
@@ -317,8 +283,7 @@ function editConfig(fn, touchedGeo) {
   render();
   if (touchedGeo) fetchWeather();
 }
-/* flushPendingWrite : force le push immediat d'une ecriture en attente : jamais
-   de re-pull qui ecraserait une saisie locale pas encore poussee. */
+
 function flushPendingWrite() {
   if (!S.dirtyTimer) return false;
   clearTimeout(S.dirtyTimer); S.dirtyTimer = null;
@@ -350,7 +315,7 @@ function searchCity(city) {
   })();
 }
 
-/* ================= parse événement ================= */
+/* ===== analyse des saisies ===== */
 function parseEventLine(input) {
   let s = " " + input.trim() + " ";
   let date = null, time;
@@ -382,14 +347,9 @@ function parseEventLine(input) {
   return { date: fmtYmd(date), time: time, title: title };
 }
 
-/* ================= templates ================= */
-/* delBtn(action, dataset, libelle) : bouton supprimer standardise, partage par les
-   trois cartes supprimables (Poubelles, Courses, Evenements).
-   "what" sert d'aria-label/title ; dataset = data-attributes echappes. */
+/* ===== templates ===== */
 function delBtn(act, dataset, what) {
-  /* v1.1.6 (fix critique) : les appelants passent des cles DEJA prefixees (data-i, data-d…).
-     L'ancien " data-" + k produisait data-data-i → dataset.i undefined → TOUTES les
-     suppressions echouaient en silence (regression du refacto v1.1.0). */
+
   const attrs = Object.keys(dataset).map(k => " " + k + '="' + esc(dataset[k]) + '"').join("");
   return '<button type="button" class="del-btn" data-act="' + act + '" data-what="' + what + '"' + attrs +
     ' aria-label="Supprimer ' + what + '" title="Supprimer ' + what + '">✕</button>';
@@ -397,23 +357,20 @@ function delBtn(act, dataset, what) {
 function badge(txt, accent, id) {
   return '<span class="badge"' + (id ? ' id="' + id + '"' : "") + (accent ? ' style="--row-accent:' + accent + '"' : "") + ">" + txt + "</span>";
 }
-/* v1.2.0 : bloc partagé « liste repliable » (Poubelles + Creche) — conteneur
-   scrollable quand déplié + bouton voir plus/moins, une seule définition.   */
+
 function moreBlock(act, expanded, items) {
   return '<div class="' + (expanded ? "scroll-list" : "") + '">' + items + "</div>" +
     '<button class="btn more-btn" data-act="' + act + '">' +
     (expanded ? "voir moins ▲" : "voir plus ▼") + "</button>";
 }
-/* rangée : conteneur avec couleur d'accent (diffusée via --row-accent) + badge optionnel.
-   Le repli se gère PAR CARTE (panel ci-dessous) : responsive PC/smartphone.     */
+
 function rowHtml(accent, badgeTxt, inner) {
-  /* badge de rangée : bandeau au-dessus du contenu, jamais en overlay
-     (l'overlay absolu recouvrait le bouton fold de la première carte) */
+
   return '<div class="row" style="--row-accent:' + accent + '">' +
     (badgeTxt ? '<div style="display:flex;justify-content:flex-end;margin-bottom:.35rem">' + badgeTxt + "</div>" : "") +
     inner + "</div>";
 }
-/* carte : CHAQUE carte a son propre bouton fold (paramètre id obligatoire) */
+
 function panel(id, title, inner) {
   const folded = !!S.folded[id];
   return '<div class="card" style="margin-bottom:1rem">' +
@@ -424,7 +381,7 @@ function panel(id, title, inner) {
     "</div>";
 }
 function headerHtml() {
-  /* v1.2.1 : libellé d'état mutualisé (header + polling mettent à jour le même badge) */
+
   return '<div class="flex gap2" style="flex-wrap:wrap;margin-bottom:.8rem">' +
     '<h1 style="font-size:1.25rem;font-weight:700;margin:0">familly dashboard</h1>' +
     badge(syncLabel(), null, "sync-badge") +
@@ -441,11 +398,10 @@ function clockHtml() {
     now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + "</div>" +
     '<div class="muted" style="text-transform:capitalize;font-size:.95rem">' +
     FR_DAYS[now.getDay()] + " " + now.getDate() + " " + now.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) + "</div>" +
-    /* v1.1.3 : météo discrète à droite de la ligne date/heure */
+
     '<span style="margin-left:auto">' + weatherChipHtml() + "</span></div>";
 }
-/* v1.1.3 : plus de carte météo — un chip discret en en-tête, à droite de la ligne
-   date/heure. Données et réglage ville conservés (clic sur le chip → édition). */
+
 function weatherChipHtml() {
   const geo = S.config.geo;
   if (S.geoEditing) {
@@ -460,18 +416,17 @@ function weatherChipHtml() {
       : "";
   }
   const w = WMO[S.wx.current.weather_code] || ["", "🌡️"];
-  /* v1.1.4 : chip un peu plus lisible (retour utilisateur : trop petit) */
+
   return '<a href="#" data-act="geo-edit" class="muted" style="color:inherit;font-size:.95rem" title="Changer la ville">' +
     w[1] + " <b>" + Math.round(S.wx.current.temperature_2m) + "°C</b> · " + w[0] + "</a>";
 }
-/* Récap 48h : tout ce qui démarre dans les 48h à partir de now(), ou période
-   déjà commencée (jusqu'à sa date de fin). Sources : poubelles, crèche, évènements. */
+
 function upcoming48() {
   const now = new Date();
   const horizon = new Date(now.getTime() + 48 * 3600 * 1000);
   const todayTs = new Date(); todayTs.setHours(0, 0, 0, 0);
   const out = [];
-  /* poubelles : collecte le matin → J (aujourd'hui) ou J-1 (demain) */
+
   trashNext(12, S.config).forEach(t => {
     if (t.days <= 1) {
       const meta = TRASH_META[t.type] || { label: t.type, color: "#888", emoji: "🗑️" };
@@ -484,12 +439,11 @@ function upcoming48() {
       });
     }
   });
-  /* crèche : démarre dans les 48h, ou période en cours jusqu'à sa date de fin */
+
   crecheNext(12, S.config).forEach(c => {
     if (c.ongoing || c.days <= 1) {
       const meta = CRECHE_META[c.type] || { color: "#888", emoji: "📆" };
-      /* v1.2.2 : tags copie conforme de la carte d'origine (même dayTag, même
-         règle de couleur : couleur meta si ligne mise en avant, défaut sinon) */
+
       const tg = dayTag(c.days);
       out.push({
         key: "c-" + c.id, picto: meta.emoji, color: meta.color,
@@ -505,16 +459,13 @@ function upcoming48() {
       });
     }
   });
-  /* évènements saisis : début dans les 48h à partir de now() */
+
   (S.config.events || []).forEach(e => {
     const ts = new Date(e.date + "T" + (e.time || "23:59")).getTime();
     if (isNaN(ts) || ts < now.getTime() || ts > horizon.getTime()) return;
     const d = new Date(ts);
     const isToday = d.toDateString() === now.toDateString();
-    /* v1.2.2 (fix) : tag via dayTag selon l'écart calendairé réel (floor, pas round :
-       un évènement aujourd'hui à 21 h doit rester « aujourd'hui ») — avant, tout
-       évènement non-aujourd'hui dans les 48h était étiqueté « demain », même à
-       +37 h (soit dans 2 jours calendaires). */
+
     const tg = dayTag(Math.floor((ts - todayTs) / 86400000));
     out.push({
       key: "e-" + e.date + "-" + e.title, picto: "📆", color: "#e879f9",
@@ -548,7 +499,7 @@ function coursesHtml() {
     '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>";
   if (remaining > 0) inner += '<div class="small muted" style="margin:.4rem 0">' + remaining + " article" + (remaining > 1 ? "s" : "") + " à acheter</div>";
   items.forEach((c, i) => {
-    /* v1.0.19 : bouton supprimer par ligne, hors du <label> pour ne pas cocher la case */
+
     inner += '<div class="flex list-row">' +
       '<label class="flex gap2' + (c.done ? " done" : "") + '" style="cursor:pointer;flex:1;min-width:0">' +
       '<input type="checkbox" data-act="toggle-course" data-i="' + i + '"' + (c.done ? " checked" : "") + ' style="accent-color:var(--primary);width:1rem;height:1rem">' +
@@ -574,8 +525,7 @@ function eventsHtml() {
     const isPast = e.ts < todayTs.getTime();
     const isToday = new Date(e.ts).toDateString() === new Date().toDateString();
     const cls = isToday ? "item today" : isPast ? "item past" : "item plain";
-    /* v1.2.2 : tag temporel partagé (modèle poubelles/crèche) — même calcul que le
-       récap 48h ; les évènements passés restent sans tag (design : ils restent affichés) */
+
     const days = Math.floor((e.ts - todayTs.getTime()) / 86400000);
     const tg = isPast ? null : dayTag(days);
     inner += '<div class="' + cls + '">' + (isPast ? "✔️" : isToday ? "📌" : "📆") +
@@ -587,20 +537,18 @@ function eventsHtml() {
   return panel("p-events", "Événements à venir", inner);
 }
 function trashHtml() {
-  /* 2 prochains relevés par défaut ; « voir plus » déplie une liste scrollable
-     (hauteur max ~10rem) — indispensable dès qu'on charge une année entière   */
+
   const list = trashNext(S.trashExpanded ? 12 : 2, S.config);
   let inner = '<form class="flex gap2" data-act="add-trash">' +
     '<input name="t" placeholder="01/12 jaune — correction / ajout" autocomplete="off" style="flex:1">' +
     '<button class="btn primary" type="submit">+</button></form>' +
     (S.trashHint ? '<div class="small hint">' + esc(S.trashHint) + "</div>" : "");
-  /* v1.2.0 (fix revue) : « missing data » ne remplace PLUS le formulaire d'ajout —
-     sinon un config vide rendait le bootstrap impossible (aucune saisie possible). */
+
   if (!list.length) {
     inner += '<div class="muted small">missing data</div>';
   } else {
     let items = "";
-    /* les collectes ont lieu le MATIN : le bac se sort la veille au soir */
+
     list.forEach(t => {
       const meta = TRASH_META[t.type] || { label: t.type, color: "#888", emoji: "🗑️" };
       const cls = t.days <= 1 ? "item today" : "item plain";
@@ -617,9 +565,7 @@ function trashHtml() {
   inner += '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">calendrier : config chiffré · format ligne : jj/mm jaune|marron</div>';
   return panel("p-trash", "Poubelles", inner);
 }
-/* Parse une ligne crèche au format unifié : date (jj/mm · jj/mm → jj/mm · jj/mm hh:mm)
-   suivie du type au format texte (fermeture | evenement), puis du libellé.
-   Ex : « 12/11 → 12/11 fermeture journée pédagogique » · « 09/12 14:00 evenement spectacle » */
+
 function parseCrecheLine(input) {
   let s = " " + input.trim() + " ";
   let start = null, end = null, time;
@@ -662,8 +608,7 @@ function crecheHtml() {
     '<input name="t" placeholder="12/11 fermeture journée pédagogique" autocomplete="off" style="flex:1">' +
     '<button class="btn primary" type="submit">+</button></form>' +
     (S.crecheHint ? '<div class="small hint">' + esc(S.crecheHint) + "</div>" : "");
-  /* v1.2.0 (fix revue) : « missing data » ne remplace PLUS le formulaire d'ajout —
-     sinon un config vide rendait le bootstrap impossible (aucune saisie possible). */
+
   if (!list.length) {
     inner += '<div class="muted small">missing data</div>';
   } else {
@@ -671,13 +616,12 @@ function crecheHtml() {
     list.forEach(c => {
       const meta = CRECHE_META[c.type] || { label: c.type, color: "#888", emoji: "📆" };
       const highlight = c.ongoing || c.days <= 1;
-      /* période affichée : du 1er jour de fermeture au dernier jour inclus */
+
       const when = c.start === c.end
         ? crecheFmtDay(c.s) + (c.time ? " · " + c.time : "")
         : crecheFmtDay(c.s, { day: "2-digit", month: "2-digit" }) + " → " + c.e.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
       const tag = c.ongoing ? "<b>en cours</b>" : dayTag(c.days).txt;
-      /* v1.1.5 : la ligne devient un conteneur flex avec le bouton principal (popup annotation)
-         et le ✕ de suppression à droite — un bouton dans un bouton est du HTML invalide */
+
       items += '<div class="flex" style="margin-bottom:.2rem;align-items:stretch">' +
         '<button type="button" data-act="creche-open" data-id="' + esc(c.id) + '" class="item ' + (highlight ? "today" : "plain") + '"' +
         ' style="--row-accent:' + meta.color + ';flex:1;min-width:0;cursor:pointer;text-align:left;border:0;font:inherit;color:inherit">' +
@@ -725,7 +669,7 @@ function notesHtml() {
     inner += '<div class="flex gap2 list-row">' +
       '<span class="cat" style="background:' + st[0] + ";color:" + st[1] + '">' + esc(n.cat) + "</span>" +
       '<span class="small" style="flex:1;min-width:0">' + esc(n.text) + "</span>" +
-      /* v1.1.4 : bouton supprimer par entrée, comme Courses et Évènements */
+
       delBtn("note-del", { "data-i": i }, "cette note") + "</div>";
   });
   return panel("p-notes", "Pense-bête", inner);
@@ -733,7 +677,7 @@ function notesHtml() {
 function linksHtml() {
   const links = S.config.links || [];
   let inner = "";
-  /* v1.1.4 : édition de la liste entière en texte libre, une ligne par lien */
+
   if (S.linksEditing) {
     inner += '<form data-act="links-save">' +
       '<div class="small muted" style="margin-bottom:.3rem">Une ligne par lien : <b>Libellé | https://…</b></div>' +
@@ -752,10 +696,7 @@ function linksHtml() {
   return panel("p-links", "Liens rapides", inner);
 }
 function unlockHtml() {
-  /* v1.2.3 : préserve la saisie en cours du champ mot de passe (valeur + type
-     affiché) à travers les re-renders de l'écran cadenas (œil 👁, ouverture
-     Paramètres, save-cred) — avant, le champ était reconstruit VIDE et le
-     mot de passe tapé était perdu dès qu'un render survenait. */
+
   const pf = document.getElementById("pwd-field");
   const pfVal = pf && pf.value ? pf.value : "";
   const pfType = pf && pf.type === "text" ? "text" : "password";
@@ -791,26 +732,21 @@ function settingsHtml() {
     '<button class="btn primary" type="submit">Enregistrer</button></div></form></div></div>';
 }
 
-/* ================= rendu ================= */
+/* ===== rendu ===== */
 function render() {
   document.title = "Dashboard famille";
   if (S.locked) {
     root.innerHTML = unlockHtml() + (S.showSettings ? settingsHtml() : "");
-    /* v1.2.3 : le garde !S.unlockError évite la boucle infernale « pré-tirage
-       échoue → render erreur → render relance le pré-tirage → … » : après un
-       échec, le retry ne se fait que sur action (déverrouiller, F5). Et le
-       succès du pré-tirage ne re-render PLUS l'écran cadenas — sur Android le
-       clavier vient de s'ouvrir sur le champ mot de passe, le innerHTML async
-       détruisait le champ focusé et refermait le clavier. */
+
     if (ghOk() && !S.cipherB64 && !S.busy && !S.unlockError) loadBlob().then(b64 => {
       if (S.cipherB64 && sessionPwd()) {
-        /* F5 : si la session de l'onglet garde le mot de passe, re-deverrouillage auto */
+
         const pos = document.getElementById("pwd-field");
         if (pos) pos.value = sessionPwd();
         const form = pos ? pos.closest("form") : null;
         if (form) form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       } else if (!b64) {
-        /* échec : le message d'erreur DOIT s'afficher (render justifié, une fois) */
+
         render();
       }
     });
@@ -832,23 +768,15 @@ function render() {
     (S.showSettings ? settingsHtml() : "");
 }
 
-/* mutateur de la liste poubelles : la seule facon d'ecrire c.trash */
+/* ===== interactions ===== */
 function withTrash(c, fn) {
   return Object.assign({}, c, { trash: fn(c.trash || []) });
 }
-/* ================= interactions =================
-   Formalisme : une action (`data-act`) = une petite fonction nommee dans une table
-   (CLICK / CHANGE / SUBMIT). Le routeur unique lit la table, appelle la fonction
-   puis rend UNE fois. Les flux asynchrones (push GitHub, geocodage, meteo,
-   deverrouillage) gerent leur propre rendu. Ajouter une action = ajouter une
-   entree dans la table correspondante, rien d'autre. */
 
-/* Fermeture d'un overlay par clic sur le fond (hors carte) */
 function backdropClose(ev, sel, onClose) {
   if (ev.target.closest(sel) && !ev.target.closest(".card")) onClose();
 }
 
-/* --- actions "click" : (cible HTML) => etat mute --- */
 const CLICK = {
   "toggle-pwd": () => {
     const f = document.getElementById("pwd-field");
@@ -856,19 +784,19 @@ const CLICK = {
   },
   "settings": () => { S.showSettings = true; },
   "close-settings": () => { S.showSettings = false; },
-  /* retour a l'ecran cadenas : le mot de passe et le config clair ne restent pas */
+
   "lock": () => {
     S.pwd = null; setSessionPwd(null); S.locked = true;
     S.config = DEMO_CONFIG; S.source = "demo";
     S.syncState = "idle"; S.lastSync = null; S.wx = null;
-    /* v1.2.0 (revue) : hints et erreurs résiduelles nettoyées aussi */
+
     S.wxErr = null; S.geoErr = null; S.eventHint = ""; S.trashHint = "";
     S.crecheHint = ""; S.unlockError = null;
-    /* v1.2.1 : le polling n'a plus rien à tirer en mode verrouillé */
+
     stopPolling();
   },
   "refresh": () => doRefresh(),
-  /* repli PAR CARTE (cle = data-card), persiste en localStorage */
+
   "fold": (t) => {
     S.folded[t.dataset.card] = !S.folded[t.dataset.card];
     save("dash-folded", S.folded);
@@ -881,8 +809,7 @@ const CLICK = {
     S.crecheDraft = (c && S.config.creche_notes && S.config.creche_notes[c.id]) || "";
   },
   "creche-close": () => { S.crechePopup = null; S.crecheDraft = ""; },
-  /* v1.1.5 : suppression d'une ligne crèche par id, dans la liste qui la contient
-     (creche OU creche_user), annotation creche_notes[id] purgée aussi */
+
   "creche-del": (t) => editConfig(c => {
     const id = t.dataset.id;
     const notes = Object.assign({}, c.creche_notes || {});
@@ -893,11 +820,10 @@ const CLICK = {
     return next;
   }),
   "geo-edit": () => { S.geoEditing = true; S.cityDraft = ""; },
-  /* suppressions : bouton standardise delBtn() ;
-     Courses = index (liste non triee) ; Evenements = identite (affichage trie) */
+
   "trash-del": (t) => editConfig(c => withTrash(c, items =>
     items.filter(x => !(x.date === t.dataset.date && x.type === t.dataset.type)))),
-  /* v1.1.4 : suppression d'une note par index (liste non triée, ordre stable) */
+
   "note-del": (t) => editConfig(c => Object.assign({}, c, {
     notes: (c.notes || []).filter((x, k) => k !== parseInt(t.dataset.i, 10)) })),
   "links-edit": () => {
@@ -905,7 +831,7 @@ const CLICK = {
     S.linksDraft = (S.config.links || []).map(l => l.name + " | " + l.url).join("\n");
   },
   "links-cancel": () => { S.linksEditing = false; S.linksDraft = ""; },
-  /* éditer les liens : une ligne par lien « Libellé | URL » ; remplace la liste entière */
+
   "links-save": (fd) => {
     const links = String(fd.get("t") || "").split("\n").map(l => l.trim()).filter(Boolean)
       .map(l => {
@@ -921,16 +847,13 @@ const CLICK = {
   "course-del": (t) => editConfig(c => Object.assign({}, c, {
     courses: (c.courses || []).filter((x, k) => k !== parseInt(t.dataset.i, 10)) })),
   "event-del": (t) => {
-    /* v1.1.5 (fix) : le template passe les valeurs BRUTES (esc, plus d'encodeURIComponent
-       depuis le refacto v1.1.0) — le decodeURIComponent ici faisait échouer la suppression
-       silencieusement, voire crasher sur un titre contenant « % ». */
+
     const d = t.dataset.d, tm = t.dataset.tm || "", ti = t.dataset.title;
     editConfig(c => Object.assign({}, c, {
       events: (c.events || []).filter(e => !(e.date === d && (e.time || "") === tm && e.title === ti)) }));
   },
 };
 
-/* --- actions "change" : (cible HTML) => etat mute --- */
 const CHANGE = {
   "toggle-course": (t) => {
     const i = parseInt(t.dataset.i, 10);
@@ -939,7 +862,6 @@ const CHANGE = {
   },
 };
 
-/* --- actions "submit" : (FormData) => etat mute --- */
 const SUBMIT = {
   "unlock": (fd) => doUnlock(String(fd.get("pwd") || "")),
   "save-cred": (fd) => {
@@ -951,10 +873,8 @@ const SUBMIT = {
     };
     save("dash-gh-cred", S.cred);
     S.showSettings = false; S.cipherB64 = null;
-    S.deploySha = null; S.deployTried = false; /* repo@hash suit le nouveau depot */
-    /* v1.2.3 : le pré-tirage ne re-rend plus l'écran cadenas (focus/clavier
-       Android) ; en cas d'échec seulement, le message s'affiche (une fois,
-       le garde !S.unlockError empêche la boucle). */
+    S.deploySha = null; S.deployTried = false;
+
     loadBlob().then(b64 => { if (!b64) render(); });
     fetchDeploySha();
   },
@@ -989,7 +909,7 @@ const SUBMIT = {
     const cat = String(fd.get("cat") || "general");
     if (t) editConfig(c => Object.assign({}, c, { notes: [].concat([{ cat: cat, text: t, done: false }], c.notes || []) }));
   },
-  /* annotation d'un evenement creche : texte vide = annotation retiree */
+
   "creche-note": (fd) => {
     const txt = String(fd.get("t") || "").trim();
     const id = S.crechePopup ? S.crechePopup.id : null;
@@ -1006,39 +926,21 @@ const SUBMIT = {
   },
 };
 
-/* --- flux asynchrones nommes (gerent leur propre rendu) --- */
-
-/* Rafraichir : pousse d'abord les saisies pas encore envoyees, puis re-pull.
-   Jamais de re-pull qui ecraserait une edition locale non poussee. */
+/* ===== rafraîchissement périodique ===== */
 function doRefresh() {
-  if (flushPendingWrite()) return; /* le push rend lui-meme a sa fin */
+  if (flushPendingWrite()) return;
   loadBlob().then(b64 => {
-    if (!b64) { if (S.unlockError) render(); return; } /* v1.2.3 : loadBlob ne rend plus lui-même */
+    if (!b64) { if (S.unlockError) render(); return; }
     if (S.pwd) return decryptConfig(b64, S.pwd).then(c => {
       S.config = Object.assign({}, DEMO_CONFIG, c); S.source = "github"; S.locked = false;
       S.eventHint = "";
-      S.lastSync = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); /* v1.2.1 */
+      S.lastSync = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
       fetchWeather();
-      render(); /* v1.2.3 : le rendu de fin de Rafraîchir vit ici, plus dans loadBlob */
+      render();
     });
   });
 }
 
-/* ================= polling 30 s (v1.2.1) ================= */
-/* Auto-refresh du config chiffré toutes les 30 s — le vanilla n'en avait AUCUN
-   (seulement chargement initial, unlock, bouton Rafraîchir, retry 409) : une
-   modif poussée depuis un autre appareil n'apparaissait qu'au F5.
-   GARDES, par ordre de priorité :
-   1. verrouillé / sans mot de passe / sans creds → rien à tirer (stop) ;
-   2. écriture locale en attente (S.dirtyTimer, debounce push ~1,5 s) → JAMAIS
-      écraser une saisie soumise pas encore poussée ;
-   3. push en cours (syncing/busy) → pas de re-GET concurrent ;
-   4. popup crèche ou écran Paramètres ouverts → ne pas reconstruire le DOM
-      sous les yeux de l'utilisateur ;
-   5. focus dans un INPUT/TEXTAREA → le re-render écraserait le texte en cours
-      de frappe (la valeur non soumise vit dans le champ, pas dans l'état).
-   Si le sha n'a pas changé : mise à jour du badge SEULEMENT (pas de re-render,
-   pour ne pas reset le scroll des listes en cours de lecture).               */
 const POLL_MS = 30000;
 let pollTimer = null;
 function startPolling() {
@@ -1065,10 +967,10 @@ async function pollTick() {
       const b = document.getElementById("sync-badge");
       if (b) b.textContent = syncLabel();
     }
-  } catch (e) { /* réseau indisponible : on retentera au prochain tick */ }
+  } catch (e) {  }
 }
 
-/* Deverrouillage : decryptage local, mot de passe memorise pour le F5 (session) */
+/* ===== déverrouillage ===== */
 async function doUnlock(pwd) {
   if (!pwd || S.busy) return;
   S.busy = true; render();
@@ -1090,7 +992,7 @@ async function doUnlock(pwd) {
   } finally { S.busy = false; render(); }
 }
 
-/* --- routeurs : un listener par type d'evenement DOM, rien d'autre --- */
+/* ===== routeurs ===== */
 root.addEventListener("click", (ev) => {
   const t = ev.target.closest("[data-act]");
   if (!t) {
@@ -1113,11 +1015,10 @@ root.addEventListener("submit", (ev) => {
   if (fn) { fn(new FormData(f)); render(); }
 });
 
+/* ===== démarrage ===== */
+
 render();
-/* v1.2.5 : PWA — service worker network-first (l'icône plein écran s'installe
-   depuis GitHub Pages et l'app se met à jour toute seule à chaque ouverture).
-   Enregistré uniquement en HTTPS : en file:// le navigateur n'exécute pas de
-   service worker et l'app reste pleinement fonctionnelle sans auto-update. */
+
 if (typeof navigator !== "undefined" && navigator.serviceWorker && typeof location !== "undefined" && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(function () {});
 }
