@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- v1.3.0 : eclatement multi-fichiers (index.html + app.js + style.css).
+     Le JS est EXTERNE : plus de hash de script inline a recalculer —
+     script-src 'self' suffit. Le CSS est externe aussi, mais les attributs
+     style="..." des templates restent nombreux : style-src garde
+     'unsafe-inline' pour eux. Reseau limite a l'API GitHub + meteo
+     open-meteo ; rien d'autre ne charge ni ne s'execute. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com https://*.open-meteo.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+<title>Dashboard famille</title>
+</head>
+<body>
+<div id="root" class="wrap"></div>
+<script src="app.js"></script>
+</body>
+</html>
