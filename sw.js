@@ -1,7 +1,7 @@
 /* dashboard service worker : network-first, jamais cross-origin */
 "use strict";
-var CACHE = "dashboard-static-v2";
-var ASSETS = ["./", "./manifest.json", "./app.js", "./style.css"];
+var CACHE = "dashboard-static-v3";
+var ASSETS = ["./", "./manifest.json", "./app.js", "./style.css", "./favicon.png"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(

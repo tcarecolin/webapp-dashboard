@@ -1,7 +1,7 @@
 "use strict";
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.2";
+const APP_VERSION = "v1.3.3";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
