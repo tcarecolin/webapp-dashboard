@@ -1,7 +1,9 @@
 "use strict";
 
+if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
+
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.3";
+const APP_VERSION = "v1.3.4";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -448,7 +450,7 @@ function upcoming48() {
       out.push({
         key: "c-" + c.id, picto: meta.emoji, color: meta.color,
         when: c.start === c.end
-          ? c.s.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }) + (c.time ? " · " + c.time : "")
+          ? c.s.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }) + (c.time ? " · " + esc(c.time) : "")
           : (c.ongoing
               ? "jusqu'au " + c.e.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })
               : c.s.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + " → " + c.e.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })),
@@ -469,7 +471,7 @@ function upcoming48() {
     const tg = dayTag(Math.floor((ts - todayTs) / 86400000));
     out.push({
       key: "e-" + e.date + "-" + e.title, picto: "📆", color: "#e879f9",
-      when: d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }) + (e.time ? " · " + e.time : ""),
+      when: d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }) + (e.time ? " · " + esc(e.time) : ""),
       label: e.title, tag: tg.txt, tagColor: tg.color,
       ongoing: isToday && !!e.time, startTs: ts,
     });
@@ -530,7 +532,7 @@ function eventsHtml() {
     const tg = isPast ? null : dayTag(days);
     inner += '<div class="' + cls + '">' + (isPast ? "✔️" : isToday ? "📌" : "📆") +
       ' <b style="font-variant-numeric:tabular-nums" class="small">' + new Date(e.ts).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) +
-      (e.time ? " · " + e.time : "") + '</b><span class="small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.title) + "</span>" +
+      (e.time ? " · " + esc(e.time) : "") + '</b><span class="small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.title) + "</span>" +
       (tg ? badge(tg.txt, tg.color) : "") +
       delBtn("event-del", { "data-d": e.date, "data-tm": e.time || "", "data-title": e.title }, "cet évènement") + "</div>";
   });
@@ -618,7 +620,7 @@ function crecheHtml() {
       const highlight = c.ongoing || c.days <= 1;
 
       const when = c.start === c.end
-        ? crecheFmtDay(c.s) + (c.time ? " · " + c.time : "")
+        ? crecheFmtDay(c.s) + (c.time ? " · " + esc(c.time) : "")
         : crecheFmtDay(c.s, { day: "2-digit", month: "2-digit" }) + " → " + c.e.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
       const tag = c.ongoing ? "<b>en cours</b>" : dayTag(c.days).txt;
 
@@ -641,7 +643,7 @@ function crechePopupHtml() {
   if (!c) return "";
   const meta = CRECHE_META[c.type] || { label: c.type, color: "#888", emoji: "📆" };
   const when = c.start === c.end
-    ? c.s.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (c.time ? " · " + c.time : "")
+    ? c.s.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (c.time ? " · " + esc(c.time) : "")
     : c.s.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " → " + c.e.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
   return '<div class="overlay" id="creche-overlay">' +
     '<div class="card" style="max-width:28rem;width:100%">' +
