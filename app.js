@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.4";
+const APP_VERSION = "v1.3.5";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -715,8 +715,7 @@ function unlockHtml() {
     (S.busy ? " disabled" : "") + ">" + (S.busy ? "Déchiffrement…" : "Déverrouiller") + "</button></form>" +
     (S.unlockError ? '<div class="small err" id="unlock-err" style="margin-top:.5rem">' + esc(S.unlockError) + "</div>" : "") +
     '<div class="small muted" style="text-align:center;margin-top:.9rem">' +
-    (ghOk() ? esc(S.cred.repo) : "") +
-    ' · <a href="#" data-act="settings" style="color:inherit">Paramètres</a> · ' + APP_VERSION + "</div></div></div>";
+    '<a href="#" data-act="settings" style="color:inherit">Paramètres</a> · ' + APP_VERSION + "</div></div></div>";
 }
 function settingsHtml() {
   const c = S.cred || {};
