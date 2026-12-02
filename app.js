@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.5";
+const APP_VERSION = "v1.3.6";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -52,13 +52,19 @@ function trashItems(cfg) {
   const c = cfg && cfg.trash;
   return Array.isArray(c) ? c.filter(x => x && x.date).map(x => ({ date: x.date, type: String(x.type) })) : [];
 }
+const DM_RE = /\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/;
+function dmDate(dm) {
+  const d = new Date(dm[3] ? parseInt(dm[3].length === 2 ? "20" + dm[3] : dm[3], 10) : new Date().getFullYear(), parseInt(dm[2], 10) - 1, parseInt(dm[1], 10));
+  if (isNaN(d.getTime())) return null;
+  if (!dm[3] && d < new Date(new Date().setHours(0, 0, 0, 0))) d.setFullYear(d.getFullYear() + 1);
+  return d;
+}
 function parseTrashLine(input) {
   let s2 = " " + input.trim() + " ";
-  const dm = s2.match(/\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  const dm = s2.match(DM_RE);
   if (!dm) return null;
-  const y = dm[3] ? parseInt(dm[3].length === 2 ? "20" + dm[3] : dm[3], 10) : new Date().getFullYear();
-  const d = new Date(y, parseInt(dm[2], 10) - 1, parseInt(dm[1], 10));
-  if (!dm[3] && d < new Date(new Date().setHours(0,0,0,0))) d.setFullYear(d.getFullYear() + 1);
+  const d = dmDate(dm);
+  if (!d) return null;
   const w = s2.replace(dm[0], " ").replace(/\s+/g, " ").trim().toLowerCase();
   const type = w.indexOf("jaune") === 0 || w.indexOf("tri") === 0 ? "tri"
     : w.indexOf("marron") === 0 || w.indexOf("om") === 0 || w.indexOf("ordure") === 0 ? "om"
@@ -115,6 +121,7 @@ const S = {
   wx: null, wxErr: null, geoEditing: false, cityDraft: "", geoErr: null,
   dirtyTimer: null, eventHint: "", trashExpanded: false,
   crecheExpanded: false, crechePopup: null, crecheDraft: "", crecheHint: "",
+  drafts: {},
 
   linksEditing: false, linksDraft: "",
   trashHint: "",
@@ -271,6 +278,7 @@ async function push() {
     }
     S.sha = newSha;
     S.syncState = "idle";
+    S.drafts = {};
     S.lastSync = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   } catch (e) {
     S.syncState = "error";
@@ -335,12 +343,9 @@ function parseEventLine(input) {
   } else if (/\baujourd'?(hui)?\b/i.test(s)) {
     date = new Date(); s = s.replace(/\baujourd'?(hui)?\b/i, " ");
   } else {
-    const dm = s.match(/\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+    const dm = s.match(DM_RE);
     if (dm) {
-      const day = parseInt(dm[1], 10), month = parseInt(dm[2], 10) - 1;
-      let year = dm[3] ? parseInt(dm[3].length === 2 ? "20" + dm[3] : dm[3], 10) : new Date().getFullYear();
-      date = new Date(year, month, day);
-      if (!dm[3] && date < new Date(new Date().setHours(0, 0, 0, 0))) date.setFullYear(year + 1);
+      date = dmDate(dm);
       s = s.replace(dm[0], " ");
     }
   }
@@ -497,7 +502,7 @@ function coursesHtml() {
   const items = S.config.courses || [];
   const remaining = items.filter(c => !c.done).length;
   let inner = '<form class="flex gap2" data-act="add-course">' +
-    '<input name="t" placeholder="Ajouter (ex : œufs)…" style="flex:1" autocomplete="off">' +
+    '<input name="t" placeholder="Ajouter (ex : œufs)…" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-course"] || "") + '">' +
     '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>";
   if (remaining > 0) inner += '<div class="small muted" style="margin:.4rem 0">' + remaining + " article" + (remaining > 1 ? "s" : "") + " à acheter</div>";
   items.forEach((c, i) => {
@@ -518,7 +523,7 @@ function eventsHtml() {
     .filter(e => !isNaN(e.ts))
     .sort((a, b) => a.ts - b.ts);
   let inner = '<form class="flex gap2" data-act="add-event">' +
-    '<input name="t" placeholder="Rdv médecin 25/11 7h45 — ou « soirée demain 20h »" style="flex:1" autocomplete="off">' +
+    '<input name="t" placeholder="Rdv médecin 25/11 7h45 — ou « soirée demain 20h »" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-event"] || "") + '">' +
     '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>" +
     (S.eventHint ? '<div class="small hint">' + esc(S.eventHint) + "</div>" : "");
   if (!items.length) inner += '<div class="muted small">Aucun événement à venir.</div>';
@@ -542,7 +547,7 @@ function trashHtml() {
 
   const list = trashNext(S.trashExpanded ? 12 : 2, S.config);
   let inner = '<form class="flex gap2" data-act="add-trash">' +
-    '<input name="t" placeholder="01/12 jaune — correction / ajout" autocomplete="off" style="flex:1">' +
+    '<input name="t" placeholder="01/12 jaune — correction / ajout" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-trash"] || "") + '">' +
     '<button class="btn primary" type="submit">+</button></form>' +
     (S.trashHint ? '<div class="small hint">' + esc(S.trashHint) + "</div>" : "");
 
@@ -576,13 +581,13 @@ function parseCrecheLine(input) {
   if (per) {
     start = mk(per[1], per[2], per[3]); end = mk(per[4], per[5], per[6]);
     s = s.replace(per[0], " ");
-    if (!per[3] && start < new Date(new Date().setHours(0,0,0,0))) start.setFullYear(start.getFullYear() + 1);
-    if (!per[6] && end < start) end.setFullYear(end.getFullYear() + 1);
+    if (!per[6] && end < new Date(new Date().setHours(0,0,0,0))) end.setFullYear(end.getFullYear() + 1);
+    if (end < start) end.setFullYear(end.getFullYear() + 1);
+    if (!per[3] && start < new Date(new Date().setHours(0,0,0,0))) { start.setFullYear(end.getFullYear()); if (start > end) start.setFullYear(end.getFullYear() - 1); }
   } else {
-    const dm = s.match(/\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+    const dm = s.match(DM_RE);
     if (!dm) return null;
-    start = mk(dm[1], dm[2], dm[3]); end = start;
-    if (!dm[3] && start < new Date(new Date().setHours(0,0,0,0))) start.setFullYear(start.getFullYear() + 1);
+    start = dmDate(dm); if (!start) return null;
     end = start;
     s = s.replace(dm[0], " ");
     const hm = s.match(/\s(\d{1,2})[:h](\d{2})\b/i);
@@ -607,7 +612,7 @@ function crecheHtml() {
   const list = crecheNext(S.crecheExpanded ? 12 : 2, S.config);
   const notes = S.config.creche_notes || {};
   let inner = '<form class="flex gap2" data-act="add-creche">' +
-    '<input name="t" placeholder="12/11 fermeture journée pédagogique" autocomplete="off" style="flex:1">' +
+    '<input name="t" placeholder="12/11 fermeture journée pédagogique" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-creche"] || "") + '">' +
     '<button class="btn primary" type="submit">+</button></form>' +
     (S.crecheHint ? '<div class="small hint">' + esc(S.crecheHint) + "</div>" : "");
 
@@ -663,7 +668,7 @@ function notesHtml() {
     '<select name="cat">' +
     '<option value="general">Général</option><option value="maison">Maison</option>' +
     '<option value="reseau">Réseau</option><option value="perso">Perso</option></select>' +
-    '<input name="t" placeholder="Nouvelle note…" style="flex:1" autocomplete="off">' +
+    '<input name="t" placeholder="Nouvelle note…" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-note"] || "") + '">' +
     '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>";
   if (!notes.length) inner += '<div class="muted small">Aucune note.</div>';
   notes.forEach((n, i) => {
@@ -792,7 +797,7 @@ const CLICK = {
     S.syncState = "idle"; S.lastSync = null; S.wx = null;
 
     S.wxErr = null; S.geoErr = null; S.eventHint = ""; S.trashHint = "";
-    S.crecheHint = ""; S.unlockError = null;
+    S.crecheHint = ""; S.unlockError = null; S.drafts = {};
 
     stopPolling();
   },
@@ -881,10 +886,12 @@ const SUBMIT = {
   },
   "add-course": (fd) => {
     const t = String(fd.get("t") || "").trim();
+    S.drafts["add-course"] = t;
     if (t) editConfig(c => Object.assign({}, c, { courses: [].concat(c.courses || [], [{ text: t, done: false }]) }));
   },
   "add-trash": (fd) => {
     const raw = String(fd.get("t") || "").trim();
+    S.drafts["add-trash"] = raw;
     const parsed = raw ? parseTrashLine(raw) : null;
     if (!parsed) { S.trashHint = "Format : jj/mm jaune — ou jj/mm marron (tri, om, pneus acceptés)"; return; }
     S.trashHint = "";
@@ -893,6 +900,7 @@ const SUBMIT = {
   },
   "add-creche": (fd) => {
     const raw = String(fd.get("t") || "").trim();
+    S.drafts["add-creche"] = raw;
     const parsed = raw ? parseCrecheLine(raw) : null;
     if (!parsed) { S.crecheHint = "Format : jj/mm type libellé · ou jj/mm → jj/mm fermeture libellé (type : fermeture ou evenement)"; return; }
     S.crecheHint = "";
@@ -900,6 +908,7 @@ const SUBMIT = {
   },
   "add-event": (fd) => {
     const t = String(fd.get("t") || "").trim();
+    S.drafts["add-event"] = t;
     const parsed = t ? parseEventLine(t) : null;
     if (!parsed) { S.eventHint = "Format : « titre + date (25/11, demain…) + heure (7h45) » ; la date est obligatoire."; return; }
     S.eventHint = "";
@@ -907,6 +916,7 @@ const SUBMIT = {
   },
   "add-note": (fd) => {
     const t = String(fd.get("t") || "").trim();
+    S.drafts["add-note"] = t;
     const cat = String(fd.get("cat") || "general");
     if (t) editConfig(c => Object.assign({}, c, { notes: [].concat([{ cat: cat, text: t, done: false }], c.notes || []) }));
   },
