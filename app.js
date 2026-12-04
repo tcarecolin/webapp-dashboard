@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.6";
+const APP_VERSION = "v1.3.8";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -120,7 +120,7 @@ const S = {
   folded: load("dash-folded", {}), deploySha: null, deployTried: false,
   wx: null, wxErr: null, geoEditing: false, cityDraft: "", geoErr: null,
   dirtyTimer: null, eventHint: "", trashExpanded: false,
-  crecheExpanded: false, crechePopup: null, crecheDraft: "", crecheHint: "",
+  crecheExpanded: false, notePopup: null, noteDraft: "", crecheHint: "",
   drafts: {},
 
   linksEditing: false, linksDraft: "",
@@ -522,8 +522,9 @@ function eventsHtml() {
     .map(e => Object.assign({}, e, { ts: new Date(e.date + "T" + (e.time || "23:59")).getTime() }))
     .filter(e => !isNaN(e.ts))
     .sort((a, b) => a.ts - b.ts);
+  const enotes = S.config.event_notes || {};
   let inner = '<form class="flex gap2" data-act="add-event">' +
-    '<input name="t" placeholder="Rdv médecin 25/11 7h45 — ou « soirée demain 20h »" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-event"] || "") + '">' +
+    '<input name="t" placeholder="25/11 7h45 rdv médecin — ou « 25/11 soirée »" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-event"] || "") + '">' +
     '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>" +
     (S.eventHint ? '<div class="small hint">' + esc(S.eventHint) + "</div>" : "");
   if (!items.length) inner += '<div class="muted small">Aucun événement à venir.</div>';
@@ -535,12 +536,19 @@ function eventsHtml() {
 
     const days = Math.floor((e.ts - todayTs.getTime()) / 86400000);
     const tg = isPast ? null : dayTag(days);
-    inner += '<div class="' + cls + '">' + (isPast ? "✔️" : isToday ? "📌" : "📆") +
+    const ek = eventKey(e);
+    inner += '<div class="flex" style="margin-bottom:.2rem;align-items:stretch">' +
+      '<button type="button" data-act="note-open" data-kind="event" data-key="' + esc(ek) + '" class="' + cls + '"' +
+      ' style="flex:1;min-width:0;cursor:pointer;text-align:left;border:0;font:inherit;color:inherit">' +
+      (isPast ? "✔️" : isToday ? "📌" : "📆") +
       ' <b style="font-variant-numeric:tabular-nums" class="small">' + new Date(e.ts).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) +
       (e.time ? " · " + esc(e.time) : "") + '</b><span class="small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.title) + "</span>" +
+      (enotes[ek] ? ' <span title="annoté">📝</span>' : "") +
       (tg ? badge(tg.txt, tg.color) : "") +
+      "</button>" +
       delBtn("event-del", { "data-d": e.date, "data-tm": e.time || "", "data-title": e.title }, "cet évènement") + "</div>";
   });
+  inner += '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">clique un évènement pour annoter (sauvegarde chiffrée)</div>';
   return panel("p-events", "Événements à venir", inner);
 }
 function trashHtml() {
@@ -555,21 +563,26 @@ function trashHtml() {
     inner += '<div class="muted small">missing data</div>';
   } else {
     let items = "";
-
+    const tnotes = S.config.trash_notes || {};
     list.forEach(t => {
       const meta = TRASH_META[t.type] || { label: t.type, color: "#888", emoji: "🗑️" };
       const cls = t.days <= 1 ? "item today" : "item plain";
       const tg = dayTag(t.days);
-      items += '<div class="' + cls + '" style="--row-accent:' + meta.color + ';margin-bottom:.2rem">' +
+      const tk = trashKey(t);
+      items += '<div class="flex" style="margin-bottom:.2rem;align-items:stretch">' +
+        '<button type="button" data-act="note-open" data-kind="trash" data-key="' + esc(tk) + '" class="' + cls + '"' +
+        ' style="--row-accent:' + meta.color + ';flex:1;min-width:0;cursor:pointer;text-align:left;border:0;font:inherit;color:inherit">' +
         "<span>" + meta.emoji + '</span><b class="small" style="font-variant-numeric:tabular-nums">' +
         t.d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }) + "</b>" +
         '<span class="small" style="font-weight:700;color:' + meta.color + ';flex:1;min-width:0">' + meta.label + "</span>" +
+        (tnotes[tk] ? ' <span title="annoté">📝</span>' : "") +
         badge(tg.txt, tg.color) +
+        "</button>" +
         delBtn("trash-del", { "data-date": t.date, "data-type": t.type }, "cette collecte") + "</div>";
     });
     inner += moreBlock("trash-more", S.trashExpanded, items);
   }
-  inner += '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">calendrier : config chiffré · format ligne : jj/mm jaune|marron</div>';
+  inner += '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">clique une collecte pour annoter (chiffré) · format ligne : jj/mm jaune|marron</div>';
   return panel("p-trash", "Poubelles", inner);
 }
 
@@ -630,7 +643,7 @@ function crecheHtml() {
       const tag = c.ongoing ? "<b>en cours</b>" : dayTag(c.days).txt;
 
       items += '<div class="flex" style="margin-bottom:.2rem;align-items:stretch">' +
-        '<button type="button" data-act="creche-open" data-id="' + esc(c.id) + '" class="item ' + (highlight ? "today" : "plain") + '"' +
+        '<button type="button" data-act="note-open" data-kind="creche" data-key="' + esc(c.id) + '" class="item ' + (highlight ? "today" : "plain") + '"' +
         ' style="--row-accent:' + meta.color + ';flex:1;min-width:0;cursor:pointer;text-align:left;border:0;font:inherit;color:inherit">' +
         "<span>" + meta.emoji + '</span><b class="small" style="font-variant-numeric:tabular-nums">' + when + "</b>" +
         '<span class="small" style="font-weight:700;color:' + meta.color + ';flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.label) + "</span>" +
@@ -643,23 +656,19 @@ function crecheHtml() {
   inner += '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">clique un évènement pour annoter (sauvegarde chiffrée)</div>';
   return panel("p-creche", "Fermetures crèche", inner);
 }
-function crechePopupHtml() {
-  const c = S.crechePopup;
-  if (!c) return "";
-  const meta = CRECHE_META[c.type] || { label: c.type, color: "#888", emoji: "📆" };
-  const when = c.start === c.end
-    ? c.s.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (c.time ? " · " + esc(c.time) : "")
-    : c.s.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " → " + c.e.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
-  return '<div class="overlay" id="creche-overlay">' +
+function notePopupHtml() {
+  const p = S.notePopup;
+  if (!p) return "";
+  return '<div class="overlay" id="note-overlay">' +
     '<div class="card" style="max-width:28rem;width:100%">' +
     '<div class="flex gap2" style="align-items:center;margin-bottom:.6rem">' +
-    "<span>" + meta.emoji + "</span><b>" + esc(c.label) + '</b><span class="small muted" style="margin-left:auto">' + when + "</span></div>" +
-    '<form data-act="creche-note">' +
+    "<span>" + p.emoji + "</span><b>" + esc(p.label) + '</b><span class="small muted" style="margin-left:auto">' + esc(p.when) + "</span></div>" +
+    '<form data-act="note-save">' +
     '<textarea name="t" rows="4" placeholder="Contexte libre, ex : penser à vider le casier…" ' +
     'style="width:100%;background:var(--muted);border:1px solid var(--border);border-radius:.7rem;padding:.6rem;color:inherit;font:inherit;margin-bottom:.7rem;resize:vertical">' +
-    esc(S.crecheDraft) + "</textarea>" +
+    esc(S.noteDraft) + "</textarea>" +
     '<div class="flex gap2" style="justify-content:flex-end">' +
-    '<button class="btn" type="button" data-act="creche-close">Annuler</button>' +
+    '<button class="btn" type="button" data-act="note-close">Annuler</button>' +
     '<button class="btn primary" type="submit">Enregistrer</button></div></form></div></div>';
 }
 function notesHtml() {
@@ -765,7 +774,7 @@ function render() {
     rowHtml("#e879f9", "", eventsHtml()) +
     rowHtml("#dc2626", "", trashHtml()) +
     rowHtml("#f472b6", "", crecheHtml()) +
-    (S.crechePopup ? crechePopupHtml() : "") +
+    (S.notePopup ? notePopupHtml() : "") +
     rowHtml("#38bdf8", "",
       '<div class="grid2">' + notesHtml() + linksHtml() + "</div>") +
     (S.source === "demo" ? '<p class="small muted">Mode démo. Configure la source GitHub (bouton Source) : dépôt privé, chemin du fichier chiffré, jeton. Chaque appareil : une seule fois.</p>' : "") +
@@ -781,6 +790,39 @@ function withTrash(c, fn) {
 
 function backdropClose(ev, sel, onClose) {
   if (ev.target.closest(sel) && !ev.target.closest(".card")) onClose();
+}
+
+const NOTE_FIELDS = { creche: "creche_notes", event: "event_notes", trash: "trash_notes" };
+function eventKey(e) { return e.date + "|" + (e.time || "") + "|" + e.title; }
+function trashKey(t) { return t.date + "|" + t.type; }
+function noteTarget(kind, key) {
+  if (kind === "creche") {
+    const c = crecheNext(50, S.config).find(x => x.id === key);
+    if (!c) return null;
+    const meta = CRECHE_META[c.type] || { label: c.type, color: "#888", emoji: "📆" };
+    const when = c.start === c.end
+      ? c.s.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (c.time ? " · " + c.time : "")
+      : c.s.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " → " + c.e.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+    return { kind: kind, key: key, label: c.label, when: when, emoji: meta.emoji, color: meta.color };
+  }
+  if (kind === "event") {
+    const e = (S.config.events || []).find(x => eventKey(x) === key);
+    if (!e) return null;
+    const d = new Date(e.date + "T12:00");
+    return { kind: kind, key: key, label: e.title,
+      when: d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (e.time ? " · " + e.time : ""),
+      emoji: "📆", color: "#e879f9" };
+  }
+  if (kind === "trash") {
+    const t = trashItems(S.config).find(x => trashKey(x) === key);
+    if (!t) return null;
+    const meta = TRASH_META[t.type] || { label: t.type, color: "#888", emoji: "🗑️" };
+    const d = new Date(t.date + "T12:00");
+    return { kind: kind, key: key, label: meta.label,
+      when: d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+      emoji: meta.emoji, color: meta.color };
+  }
+  return null;
 }
 
 const CLICK = {
@@ -809,12 +851,13 @@ const CLICK = {
   },
   "trash-more": () => { S.trashExpanded = !S.trashExpanded; },
   "creche-more": () => { S.crecheExpanded = !S.crecheExpanded; },
-  "creche-open": (t) => {
-    const c = crecheNext(12, S.config).find(x => x.id === t.dataset.id) || null;
-    S.crechePopup = c;
-    S.crecheDraft = (c && S.config.creche_notes && S.config.creche_notes[c.id]) || "";
+  "note-open": (t) => {
+    const p = noteTarget(t.dataset.kind, t.dataset.key);
+    if (!p) return;
+    S.notePopup = p;
+    S.noteDraft = ((S.config[NOTE_FIELDS[p.kind]] || {})[p.key]) || "";
   },
-  "creche-close": () => { S.crechePopup = null; S.crecheDraft = ""; },
+  "note-close": () => { S.notePopup = null; S.noteDraft = ""; },
 
   "creche-del": (t) => editConfig(c => {
     const id = t.dataset.id;
@@ -827,8 +870,13 @@ const CLICK = {
   }),
   "geo-edit": () => { S.geoEditing = true; S.cityDraft = ""; },
 
-  "trash-del": (t) => editConfig(c => withTrash(c, items =>
-    items.filter(x => !(x.date === t.dataset.date && x.type === t.dataset.type)))),
+  "trash-del": (t) => editConfig(c => {
+    const k = t.dataset.date + "|" + t.dataset.type;
+    const notes = Object.assign({}, c.trash_notes || {});
+    delete notes[k];
+    return withTrash(Object.assign({}, c, { trash_notes: notes }), items =>
+      items.filter(x => !(x.date === t.dataset.date && x.type === t.dataset.type)));
+  }),
 
   "note-del": (t) => editConfig(c => Object.assign({}, c, {
     notes: (c.notes || []).filter((x, k) => k !== parseInt(t.dataset.i, 10)) })),
@@ -855,8 +903,14 @@ const CLICK = {
   "event-del": (t) => {
 
     const d = t.dataset.d, tm = t.dataset.tm || "", ti = t.dataset.title;
-    editConfig(c => Object.assign({}, c, {
-      events: (c.events || []).filter(e => !(e.date === d && (e.time || "") === tm && e.title === ti)) }));
+    const k = d + "|" + tm + "|" + ti;
+    editConfig(c => {
+      const notes = Object.assign({}, c.event_notes || {});
+      delete notes[k];
+      return Object.assign({}, c, {
+        event_notes: notes,
+        events: (c.events || []).filter(e => !(e.date === d && (e.time || "") === tm && e.title === ti)) });
+    });
   },
 };
 
@@ -910,7 +964,7 @@ const SUBMIT = {
     const t = String(fd.get("t") || "").trim();
     S.drafts["add-event"] = t;
     const parsed = t ? parseEventLine(t) : null;
-    if (!parsed) { S.eventHint = "Format : « titre + date (25/11, demain…) + heure (7h45) » ; la date est obligatoire."; return; }
+    if (!parsed) { S.eventHint = "Format : jj/mm [hh:mm] texte libre — ex : 25/11 7h45 rdv médecin ; date obligatoire, heure optionnelle."; return; }
     S.eventHint = "";
     editConfig(c => Object.assign({}, c, { events: [].concat(c.events || [], [parsed]) }));
   },
@@ -921,15 +975,17 @@ const SUBMIT = {
     if (t) editConfig(c => Object.assign({}, c, { notes: [].concat([{ cat: cat, text: t, done: false }], c.notes || []) }));
   },
 
-  "creche-note": (fd) => {
+  "note-save": (fd) => {
     const txt = String(fd.get("t") || "").trim();
-    const id = S.crechePopup ? S.crechePopup.id : null;
-    if (id) editConfig(c => {
-      const notes = Object.assign({}, c.creche_notes || {});
-      if (txt) notes[id] = txt; else delete notes[id];
-      return Object.assign({}, c, { creche_notes: notes });
+    const p = S.notePopup;
+    if (p) editConfig(c => {
+      const field = NOTE_FIELDS[p.kind];
+      const notes = Object.assign({}, c[field] || {});
+      if (txt) notes[p.key] = txt; else delete notes[p.key];
+      const patch = {}; patch[field] = notes;
+      return Object.assign({}, c, patch);
     });
-    S.crechePopup = null; S.crecheDraft = "";
+    S.notePopup = null; S.noteDraft = "";
   },
   "geo-search": (fd) => {
     const city = String(fd.get("city") || "").trim();
@@ -963,7 +1019,7 @@ function stopPolling() {
 }
 async function pollTick() {
   if (S.locked || !S.pwd || !ghOk()) return stopPolling();
-  if (S.dirtyTimer || S.busy || S.syncState === "syncing" || S.crechePopup || S.showSettings) return;
+  if (S.dirtyTimer || S.busy || S.syncState === "syncing" || S.notePopup || S.showSettings) return;
   const el = document.activeElement;
   if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
   try {
@@ -1008,7 +1064,7 @@ root.addEventListener("click", (ev) => {
   const t = ev.target.closest("[data-act]");
   if (!t) {
     backdropClose(ev, "#settings-overlay", () => { S.showSettings = false; });
-    backdropClose(ev, "#creche-overlay", () => { S.crechePopup = null; S.crecheDraft = ""; });
+    backdropClose(ev, "#note-overlay", () => { S.notePopup = null; S.noteDraft = ""; });
     return;
   }
   const fn = CLICK[t.dataset.act];
