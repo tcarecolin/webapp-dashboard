@@ -137,3 +137,7 @@
   body.dash-photo-blur .badge.secondary { background: rgba(56,52,44,.6); }
   body.dash-photo-blur .list-row { border-bottom-color: rgba(255,255,255,.08); }
   body.dash-photo-blur .hero.foto { background-color: rgba(20,18,15,.55); }
+
+  @media (max-width: 640px) {
+    .btn-lbl { display: none; }
+  }

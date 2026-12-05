@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.11";
+const APP_VERSION = "v1.3.12";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -120,7 +120,7 @@ const S = {
   cred: load("dash-gh-cred", {}),
   config: DEMO_CONFIG, source: "demo",
   locked: true, cipherB64: null, sha: null, pwd: null, busy: false,
-  unlockError: null, showSettings: false, syncState: "idle", lastSync: null,
+  unlockError: null, showSet: false, setTab: "photo", syncState: "idle", lastSync: null,
   folded: load("dash-folded", {}), deploySha: null, deployTried: false,
   wx: null, wxErr: null, geoEditing: false, cityDraft: "", geoErr: null,
   dirtyTimer: null, eventHint: "", trashExpanded: false, editSeq: 0, errFocus: null,
@@ -130,7 +130,7 @@ const S = {
 
   linksEditing: false, linksDraft: "",
   trashHint: "",
-  photo: load("dash-photo", { src: "none", box: "solid", cover: "header" }), photoData: null, showPhoto: false,
+  photo: load("dash-photo", { src: "none", box: "solid", cover: "header" }), photoData: null,
 };
 function load(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } }
 function save(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
@@ -482,10 +482,9 @@ function headerHtml() {
     '<h1 style="font-size:1.25rem;font-weight:700;margin:0">familly dashboard</h1>' +
     badge(syncLabel(), null, "sync-badge") +
     '<span style="margin-left:auto;display:flex;gap:.4rem">' +
-    '<button class="btn" data-act="refresh">Rafraîchir</button>' +
-    '<button class="btn" data-act="lock">🔒 Verrouiller</button>' +
-    '<button class="btn" data-act="photo-settings">🖼️ Photo</button>' +
-    '<button class="btn" data-act="settings">Source</button>' +
+    '<button class="btn" data-act="refresh" title="Rafraîchir">🔄 <span class="btn-lbl">Rafraîchir</span></button>' +
+    '<button class="btn" data-act="lock" title="Verrouiller">🔒 <span class="btn-lbl">Verrouiller</span></button>' +
+    '<button class="btn" data-act="reglages" title="Réglages">⚙️ <span class="btn-lbl">Réglages</span></button>' +
     "</span></div>";
 }
 function clockHtml() {
@@ -832,11 +831,9 @@ function unlockHtml() {
     '<div class="small muted" style="text-align:center;margin-top:.9rem">' +
     '<a href="#" data-act="settings" style="color:inherit">Paramètres</a> · ' + APP_VERSION + "</div></div></div>";
 }
-function settingsHtml() {
+function sourceBodyHtml() {
   const c = S.cred || {};
-  return '<div class="overlay" id="settings-overlay">' +
-    '<div class="card" style="max-width:28rem;width:100%">' +
-    '<div class="panel-title" style="margin-bottom:.6rem">Source GitHub</div>' +
+  return '<div class="panel-title" style="margin-bottom:.6rem">Source GitHub</div>' +
     '<form data-act="save-cred">' +
     '<div class="field"><label>Dépôt (owner/nom-du-repo)</label><input name="repo" value="' + esc(c.repo) + '" placeholder="utilisateur/mon-depot"></div>' +
     '<div class="field"><label>Chemin du fichier chiffré</label><input name="path" value="' + esc(c.path) + '" placeholder="config/dashboard.enc"></div>' +
@@ -845,7 +842,17 @@ function settingsHtml() {
     '<p class="small muted">Stockés uniquement dans le localStorage de cet appareil. Le dépôt doit être privé ; le jeton ne donne accès qu\'à ce dépôt.</p>' +
     '<div class="flex gap2" style="justify-content:flex-end">' +
     '<button class="btn" type="button" data-act="close-settings">Annuler</button>' +
-    '<button class="btn primary" type="submit">Enregistrer</button></div></form></div></div>';
+    '<button class="btn primary" type="submit">Enregistrer</button></div></form>';
+}
+function settingsHtml() {
+  const tab = S.setTab === "source" ? "source" : "photo";
+  const tb = (id, lbl) => '<button class="btn' + (tab === id ? " primary" : "") + '" data-act="set-tab" data-tab="' + id + '">' + lbl + "</button>";
+  return '<div class="overlay" id="settings-overlay">' +
+    '<div class="card" style="max-width:28rem;width:100%">' +
+    '<div class="flex gap2" style="justify-content:center;margin-bottom:.8rem">' + tb("photo", "🖼️ Photo du jour") + tb("source", "⚙️ Source GitHub") + "</div>" +
+    (tab === "source" ? sourceBodyHtml() : photoBodyHtml()) +
+    '<div class="flex gap2" style="justify-content:flex-end;margin-top:.6rem"><button class="btn" data-act="close-settings">Fermer</button></div>' +
+    "</div></div>";
 }
 function photoCapHtml() {
   const p = S.photoData;
@@ -861,17 +868,13 @@ function photoSeg(key, opts, cur) {
     opts.map(o => '<button class="btn' + (o[0] === cur ? " primary" : "") + '" data-act="photo-set" data-k="' + key + '" data-v="' + o[0] + '">' + o[1] + "</button>").join("") +
     "</div>";
 }
-function photoSettingsHtml() {
+function photoBodyHtml() {
   const p = Object.assign({ src: "none", box: "solid", cover: "header" }, S.photo);
-  return '<div class="overlay" id="photo-overlay">' +
-    '<div class="card" style="max-width:24rem;width:100%">' +
-    '<div class="panel-title" style="margin-bottom:.6rem">Photo du jour</div>' +
+  return '<div class="panel-title" style="margin-bottom:.6rem">Photo du jour</div>' +
     '<div class="field"><label>Source</label>' + photoSeg("src", [["apod", "APOD"], ["met", "Met"], ["all", "Tout"], ["none", "Aucune"]], p.src) + "</div>" +
     '<div class="field"><label>Fond des boîtes</label>' + photoSeg("box", [["solid", "Gris"], ["blur", "Blur"]], p.box) + "</div>" +
     '<div class="field"><label>Couverture</label>' + photoSeg("cover", [["header", "En-tête"], ["full", "Plein écran"]], p.cover) + "</div>" +
-    '<p class="small muted">APOD : NASA. Met : œuvres du domaine public, Metropolitan Museum of Art. Photo masquée si l\'image du jour est une vidéo. Réglage local, cet appareil seulement.</p>' +
-    '<div class="flex gap2" style="justify-content:flex-end"><button class="btn" data-act="close-photo">Fermer</button></div>' +
-    "</div></div>";
+    '<p class="small muted">APOD : NASA. Met : œuvres du domaine public, Metropolitan Museum of Art. Photo masquée si l\'image du jour est une vidéo. Réglage local, cet appareil seulement.</p>';
 }
 function heroHtml() {
   const inner = headerHtml() + clockHtml() + photoCapHtml();
@@ -897,7 +900,7 @@ function render() {
   document.title = "Dashboard famille";
   applyPhotoShell();
   if (S.locked) {
-    root.innerHTML = unlockHtml() + (S.showSettings ? settingsHtml() : "") + (S.showPhoto ? photoSettingsHtml() : "");
+    root.innerHTML = unlockHtml() + (S.showSet ? settingsHtml() : "");
 
     if (ghOk() && !S.cipherB64 && !S.busy && !S.unlockError) loadBlob().then(b64 => {
       if (S.cipherB64 && sessionPwd()) {
@@ -926,8 +929,7 @@ function render() {
     (S.source === "demo" ? '<p class="small muted">Mode démo. Configure la source GitHub (bouton Source) : dépôt privé, chemin du fichier chiffré, jeton. Chaque appareil : une seule fois.</p>' : "") +
     '<footer id="dash-foot" class="muted small" style="margin:1.4rem 0 .4rem;text-align:center;opacity:.7">dashboard ' +
     APP_VERSION + (S.deploySha ? " · repo@" + S.deploySha : "") + "</footer>" +
-    (S.showSettings ? settingsHtml() : "") +
-    (S.showPhoto ? photoSettingsHtml() : "");
+    (S.showSet ? settingsHtml() : "");
   if (S.errFocus) {
     const el = document.getElementById(S.errFocus);
     S.errFocus = null;
@@ -1003,10 +1005,10 @@ const CLICK = {
     const f = document.getElementById("pwd-field");
     if (f) f.type = f.type === "password" ? "text" : "password";
   },
-  "settings": () => { S.showSettings = true; },
-  "close-settings": () => { S.showSettings = false; },
-  "photo-settings": () => { S.showPhoto = true; },
-  "close-photo": () => { S.showPhoto = false; },
+  "settings": () => { S.showSet = true; S.setTab = "source"; },
+  "reglages": () => { S.showSet = true; },
+  "close-settings": () => { S.showSet = false; },
+  "set-tab": (t) => { S.setTab = t.dataset.tab; },
   "photo-set": (t) => { photoSet(t.dataset.k, t.dataset.v); },
 
   "lock": () => {
@@ -1130,7 +1132,7 @@ const SUBMIT = {
       token: String(fd.get("token") || "").trim(),
     };
     save("dash-gh-cred", S.cred);
-    S.showSettings = false; S.cipherB64 = null;
+    S.showSet = false; S.cipherB64 = null;
     S.deploySha = null; S.deployTried = false;
 
     loadBlob().then(b64 => { if (!b64) render(); });
@@ -1277,7 +1279,7 @@ function stopPolling() {
 }
 async function pollTick() {
   if (S.locked || !S.pwd || !ghOk()) return stopPolling();
-  if (S.dirtyTimer || S.busy || S.syncState === "syncing" || S.notePopup || S.showSettings) return;
+  if (S.dirtyTimer || S.busy || S.syncState === "syncing" || S.notePopup || S.showSet) return;
   if (S.syncState === "error") {
     if (localStorage.getItem("dash-pending")) replayPending(); else push();
     return;
@@ -1326,8 +1328,7 @@ async function doUnlock(pwd) {
 root.addEventListener("click", (ev) => {
   const t = ev.target.closest("[data-act]");
   if (!t) {
-    backdropClose(ev, "#settings-overlay", () => { S.showSettings = false; });
-    backdropClose(ev, "#photo-overlay", () => { S.showPhoto = false; });
+    backdropClose(ev, "#settings-overlay", () => { S.showSet = false; });
     backdropClose(ev, "#note-overlay", () => { S.notePopup = null; S.noteDraft = ""; });
     return;
   }
