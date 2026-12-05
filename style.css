@@ -103,3 +103,37 @@
   .field label { display:block; font-size: .85rem; font-weight: 600; margin-bottom: .25rem; }
   .field { margin-bottom: .7rem; }
   .field input { width: 100%; }
+
+  .hero { }
+  .hero.foto {
+    border-radius: .9rem; overflow: hidden; margin-bottom: 1rem;
+    padding: .8rem 1rem 1rem;
+    background-size: cover; background-position: center;
+  }
+  .photo-cap {
+    display: inline-block; font-size: .78rem; color: #d8d0bd;
+    margin-top: .3rem; text-decoration: none;
+  }
+  .photo-cap:hover { text-decoration: underline; }
+  body.dash-photo-full::before {
+    content: ""; position: fixed; inset: 0; z-index: -1;
+    background-image: linear-gradient(rgba(10,10,10,.45), rgba(10,10,10,.45)), var(--dash-photo);
+    background-size: cover; background-position: center;
+  }
+  body.dash-photo-blur .card {
+    background: rgba(12,11,9,.58); border-color: rgba(255,255,255,.10);
+    backdrop-filter: blur(14px) saturate(1.15);
+    -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  }
+  body.dash-photo-blur .btn {
+    background: rgba(20,18,15,.55); border-color: rgba(255,255,255,.14);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  body.dash-photo-blur .btn.primary { background: var(--primary); color: #1a1200; border-color: var(--primary); }
+  body.dash-photo-blur input, body.dash-photo-blur textarea {
+    background: rgba(0,0,0,.25); border-color: rgba(255,255,255,.16);
+  }
+  body.dash-photo-blur .item.plain { background: rgba(0,0,0,.28); }
+  body.dash-photo-blur .badge.secondary { background: rgba(56,52,44,.6); }
+  body.dash-photo-blur .list-row { border-bottom-color: rgba(255,255,255,.08); }
+  body.dash-photo-blur .hero.foto { background-color: rgba(20,18,15,.55); }

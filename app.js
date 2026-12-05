@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.10";
+const APP_VERSION = "v1.3.11";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -38,6 +38,8 @@ const TRASH_META = {
   pneus: { label: "Pneus (déchèterie)", color: "#ec4899", emoji: "🛞" },
 };
 const TRASH_WORD = { om: "marron", tri: "jaune", pneus: "pneus" };
+
+const MET_POOL = [436500, 436504, 436508, 436512, 436516, 436520, 436532, 436535, 436544, 436560, 436564, 436584, 436588, 436596, 436600, 436604, 436612];
 
 function soonColor(days) {
   return days < 8 ? "#eab308" : "#a16207";
@@ -128,6 +130,7 @@ const S = {
 
   linksEditing: false, linksDraft: "",
   trashHint: "",
+  photo: load("dash-photo", { src: "none", box: "solid", cover: "header" }), photoData: null, showPhoto: false,
 };
 function load(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } }
 function save(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
@@ -358,6 +361,46 @@ function searchCity(city) {
   })();
 }
 
+function photoTarget() {
+  const src = S.photo && S.photo.src || "none";
+  if (src === "none") return null;
+  if (src === "all") return (new Date().getDate() % 2 === 0) ? "met" : "apod";
+  return src;
+}
+function dayIndex() {
+  const d = new Date();
+  return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000);
+}
+async function fetchPhoto() {
+  const kind = photoTarget();
+  if (!kind) { S.photoData = null; return; }
+  const today = fmtYmd(new Date());
+  const cached = load("dash-photo-cache", null);
+  if (cached && cached.kind === kind && cached.day === today) { S.photoData = cached; return; }
+  try {
+    let d = null;
+    if (kind === "apod") {
+      const j = await fetchJson("https://science.nasa.gov/wp-json/wp/v2/apod-basic");
+      const a = Array.isArray(j)
+        ? (j.find(x => x && x.date === today && x.media_type === "image" && x.hdurl) || j.find(x => x && x.media_type === "image" && x.hdurl) || null)
+        : (j && j.media_type === "image" && j.hdurl ? j : null);
+      if (a) d = { kind: "apod", day: a.date || today, title: a.title || "", url: a.hdurl, href: a.permalink || "" };
+    } else {
+      const j = await fetchJson("https://collectionapi.metmuseum.org/public/collection/v1/objects/" + MET_POOL[dayIndex() % MET_POOL.length]);
+      if (j && j.isPublicDomain && j.primaryImageSmall) {
+        d = { kind: "met", day: today, title: (j.title || "") + (j.artistDisplayName ? " · " + j.artistDisplayName : ""), url: j.primaryImageSmall, href: j.objectURL || "" };
+      }
+    }
+    if (d) { S.photoData = d; save("dash-photo-cache", d); }
+  } catch (e) { console.error("photo:", e.message); }
+}
+function photoSet(key, val) {
+  S.photo = Object.assign({}, S.photo);
+  S.photo[key] = val;
+  save("dash-photo", S.photo);
+  if (key === "src") { S.photoData = null; fetchPhoto().then(render); }
+}
+
 /* ===== analyse des saisies ===== */
 function parseEventLine(input) {
   let s = " " + input.trim() + " ";
@@ -441,6 +484,7 @@ function headerHtml() {
     '<span style="margin-left:auto;display:flex;gap:.4rem">' +
     '<button class="btn" data-act="refresh">Rafraîchir</button>' +
     '<button class="btn" data-act="lock">🔒 Verrouiller</button>' +
+    '<button class="btn" data-act="photo-settings">🖼️ Photo</button>' +
     '<button class="btn" data-act="settings">Source</button>' +
     "</span></div>";
 }
@@ -803,12 +847,57 @@ function settingsHtml() {
     '<button class="btn" type="button" data-act="close-settings">Annuler</button>' +
     '<button class="btn primary" type="submit">Enregistrer</button></div></form></div></div>';
 }
+function photoCapHtml() {
+  const p = S.photoData;
+  if (!p || !S.photo || S.photo.src === "none") return "";
+  const src = p.kind === "apod" ? "NASA APOD" : "Met Museum";
+  const txt = (p.title ? "« " + p.title + " » · " : "") + src + (p.day ? " · " + dmFromYmd(p.day) : "");
+  return p.href
+    ? '<a class="photo-cap" href="' + esc(p.href) + '" target="_blank" rel="noopener" title="Voir la page de la photo">' + esc(txt) + "</a>"
+    : '<span class="photo-cap">' + esc(txt) + "</span>";
+}
+function photoSeg(key, opts, cur) {
+  return '<div class="flex gap2" style="flex-wrap:wrap">' +
+    opts.map(o => '<button class="btn' + (o[0] === cur ? " primary" : "") + '" data-act="photo-set" data-k="' + key + '" data-v="' + o[0] + '">' + o[1] + "</button>").join("") +
+    "</div>";
+}
+function photoSettingsHtml() {
+  const p = Object.assign({ src: "none", box: "solid", cover: "header" }, S.photo);
+  return '<div class="overlay" id="photo-overlay">' +
+    '<div class="card" style="max-width:24rem;width:100%">' +
+    '<div class="panel-title" style="margin-bottom:.6rem">Photo du jour</div>' +
+    '<div class="field"><label>Source</label>' + photoSeg("src", [["apod", "APOD"], ["met", "Met"], ["all", "Tout"], ["none", "Aucune"]], p.src) + "</div>" +
+    '<div class="field"><label>Fond des boîtes</label>' + photoSeg("box", [["solid", "Gris"], ["blur", "Blur"]], p.box) + "</div>" +
+    '<div class="field"><label>Couverture</label>' + photoSeg("cover", [["header", "En-tête"], ["full", "Plein écran"]], p.cover) + "</div>" +
+    '<p class="small muted">APOD : NASA. Met : œuvres du domaine public, Metropolitan Museum of Art. Photo masquée si l\'image du jour est une vidéo. Réglage local, cet appareil seulement.</p>' +
+    '<div class="flex gap2" style="justify-content:flex-end"><button class="btn" data-act="close-photo">Fermer</button></div>' +
+    "</div></div>";
+}
+function heroHtml() {
+  const inner = headerHtml() + clockHtml() + photoCapHtml();
+  if (S.photoData && S.photo && S.photo.src !== "none" && S.photo.cover === "header") {
+    return '<div class="hero foto" style="background-image:linear-gradient(rgba(10,10,10,.35),rgba(10,10,10,.72)),url(&quot;' + esc(S.photoData.url) + '&quot;)">' + inner + "</div>";
+  }
+  return '<div class="hero">' + inner + "</div>";
+}
+function applyPhotoShell() {
+  const b = document.body;
+  const cfg = S.photo || {};
+  b.classList.remove("dash-photo-full", "dash-photo-blur");
+  b.style.removeProperty("--dash-photo");
+  if (S.photoData && cfg.src !== "none" && cfg.cover === "full") {
+    b.style.setProperty("--dash-photo", 'url("' + S.photoData.url + '")');
+    b.classList.add("dash-photo-full");
+  }
+  if (cfg.box === "blur") b.classList.add("dash-photo-blur");
+}
 
 /* ===== rendu ===== */
 function render() {
   document.title = "Dashboard famille";
+  applyPhotoShell();
   if (S.locked) {
-    root.innerHTML = unlockHtml() + (S.showSettings ? settingsHtml() : "");
+    root.innerHTML = unlockHtml() + (S.showSettings ? settingsHtml() : "") + (S.showPhoto ? photoSettingsHtml() : "");
 
     if (ghOk() && !S.cipherB64 && !S.busy && !S.unlockError) loadBlob().then(b64 => {
       if (S.cipherB64 && sessionPwd()) {
@@ -825,7 +914,7 @@ function render() {
     return;
   }
   const upcoming = upcoming48();
-  root.innerHTML = headerHtml() + clockHtml() +
+  root.innerHTML = heroHtml() +
     rowHtml("#22c55e", "", upcomingHtml(upcoming)) +
     rowHtml("#f59e0b", "", coursesHtml()) +
     rowHtml("#e879f9", "", eventsHtml()) +
@@ -837,7 +926,8 @@ function render() {
     (S.source === "demo" ? '<p class="small muted">Mode démo. Configure la source GitHub (bouton Source) : dépôt privé, chemin du fichier chiffré, jeton. Chaque appareil : une seule fois.</p>' : "") +
     '<footer id="dash-foot" class="muted small" style="margin:1.4rem 0 .4rem;text-align:center;opacity:.7">dashboard ' +
     APP_VERSION + (S.deploySha ? " · repo@" + S.deploySha : "") + "</footer>" +
-    (S.showSettings ? settingsHtml() : "");
+    (S.showSettings ? settingsHtml() : "") +
+    (S.showPhoto ? photoSettingsHtml() : "");
   if (S.errFocus) {
     const el = document.getElementById(S.errFocus);
     S.errFocus = null;
@@ -915,6 +1005,9 @@ const CLICK = {
   },
   "settings": () => { S.showSettings = true; },
   "close-settings": () => { S.showSettings = false; },
+  "photo-settings": () => { S.showPhoto = true; },
+  "close-photo": () => { S.showPhoto = false; },
+  "photo-set": (t) => { photoSet(t.dataset.k, t.dataset.v); },
 
   "lock": () => {
     flushPendingWrite();
@@ -1234,6 +1327,7 @@ root.addEventListener("click", (ev) => {
   const t = ev.target.closest("[data-act]");
   if (!t) {
     backdropClose(ev, "#settings-overlay", () => { S.showSettings = false; });
+    backdropClose(ev, "#photo-overlay", () => { S.showPhoto = false; });
     backdropClose(ev, "#note-overlay", () => { S.notePopup = null; S.noteDraft = ""; });
     return;
   }
@@ -1255,6 +1349,7 @@ root.addEventListener("submit", (ev) => {
 /* ===== démarrage ===== */
 
 render();
+fetchPhoto();
 
 if (typeof navigator !== "undefined" && navigator.serviceWorker && typeof location !== "undefined" && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(function () {});
