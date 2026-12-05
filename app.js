@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.9";
+const APP_VERSION = "v1.3.10";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -37,6 +37,7 @@ const TRASH_META = {
   tri:   { label: "Poubelle jaune",  color: "#eab308", emoji: "🟨" },
   pneus: { label: "Pneus (déchèterie)", color: "#ec4899", emoji: "🛞" },
 };
+const TRASH_WORD = { om: "marron", tri: "jaune", pneus: "pneus" };
 
 function soonColor(days) {
   return days < 8 ? "#eab308" : "#a16207";
@@ -53,6 +54,7 @@ function trashItems(cfg) {
   return Array.isArray(c) ? c.filter(x => x && x.date).map(x => ({ date: x.date, type: String(x.type) })) : [];
 }
 const DM_RE = /\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/;
+function dmFromYmd(s) { return s.slice(8, 10) + "/" + s.slice(5, 7); }
 function dmDate(dm) {
   const d = new Date(dm[3] ? parseInt(dm[3].length === 2 ? "20" + dm[3] : dm[3], 10) : new Date().getFullYear(), parseInt(dm[2], 10) - 1, parseInt(dm[1], 10));
   if (isNaN(d.getTime())) return null;
@@ -120,6 +122,7 @@ const S = {
   folded: load("dash-folded", {}), deploySha: null, deployTried: false,
   wx: null, wxErr: null, geoEditing: false, cityDraft: "", geoErr: null,
   dirtyTimer: null, eventHint: "", trashExpanded: false, editSeq: 0, errFocus: null,
+  editing: null, editFocus: null,
   crecheExpanded: false, notePopup: null, noteDraft: "", crecheHint: "",
   drafts: {},
 
@@ -391,6 +394,19 @@ function delBtn(act, dataset, what) {
   return '<button type="button" class="del-btn" data-act="' + act + '" data-what="' + what + '"' + attrs +
     ' aria-label="Supprimer ' + what + '" title="Supprimer ' + what + '">✕</button>';
 }
+function editBtn(act, dataset, what) {
+
+  const attrs = Object.keys(dataset).map(k => " " + k + '="' + esc(dataset[k]) + '"').join("");
+  return '<button type="button" class="del-btn" data-act="' + act + '" data-what="' + what + '"' + attrs +
+    ' aria-label="Modifier ' + what + '" title="Modifier ' + what + '">✏️</button>';
+}
+function editCtl(kind) {
+  return S.editing && S.editing.kind === kind ?
+    '<button type="button" class="btn" data-act="edit-cancel" title="Annuler la modification">✕</button>' : "";
+}
+function submitLbl(kind) {
+  return S.editing && S.editing.kind === kind ? "✓" : "+";
+}
 function badge(txt, accent, id) {
   return '<span class="badge"' + (id ? ' id="' + id + '"' : "") + (accent ? ' style="--row-accent:' + accent + '"' : "") + ">" + txt + "</span>";
 }
@@ -532,8 +548,9 @@ function coursesHtml() {
   const items = S.config.courses || [];
   const remaining = items.filter(c => !c.done).length;
   let inner = '<form class="flex gap2" data-act="add-course">' +
-    '<input name="t" placeholder="Ajouter (ex : œufs)…" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-course"] || "") + '">' +
-    '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>";
+    '<input id="course-input" name="t" placeholder="Ajouter (ex : œufs)…" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-course"] || "") + '">' +
+    editCtl("course") +
+    '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">" + submitLbl("course") + "</button></form>";
   if (remaining > 0) inner += '<div class="small muted" style="margin:.4rem 0">' + remaining + " article" + (remaining > 1 ? "s" : "") + " à acheter</div>";
   items.forEach((c, i) => {
 
@@ -542,6 +559,7 @@ function coursesHtml() {
       '<input type="checkbox" data-act="toggle-course" data-i="' + i + '"' + (c.done ? " checked" : "") + ' style="accent-color:var(--primary);width:1rem;height:1rem">' +
       '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.text) + "</span>" +
       (!c.done ? '<span class="muted" style="opacity:.5">🛒</span>' : "") + "</label>" +
+      editBtn("edit-course", { "data-text": c.text }, "cet article") +
       delBtn("course-del", { "data-i": i }, "cet article") + "</div>";
   });
   if (!items.length) inner += '<div class="muted small">Liste vide, c\'est déjà ça de moins à porter 😄</div>';
@@ -555,7 +573,8 @@ function eventsHtml() {
   const enotes = S.config.event_notes || {};
   let inner = '<form class="flex gap2" data-act="add-event">' +
     '<input id="event-input" name="t" placeholder="25/11 7h45 rdv médecin — ou « 25/11 soirée »" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-event"] || "") + '">' +
-    '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>" +
+    editCtl("event") +
+    '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">" + submitLbl("event") + "</button></form>" +
     (S.eventHint ? '<div class="small hint">' + esc(S.eventHint) + "</div>" : "");
   if (!items.length) inner += '<div class="muted small">Aucun événement à venir.</div>';
   const todayTs = new Date(); todayTs.setHours(0, 0, 0, 0);
@@ -576,6 +595,7 @@ function eventsHtml() {
       (enotes[ek] ? ' <span title="annoté">📝</span>' : "") +
       (tg ? badge(tg.txt, tg.color) : "") +
       "</button>" +
+      editBtn("edit-event", { "data-d": e.date, "data-tm": e.time || "", "data-title": e.title }, "cet évènement") +
       delBtn("event-del", { "data-d": e.date, "data-tm": e.time || "", "data-title": e.title }, "cet évènement") + "</div>";
   });
   inner += '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">clique un évènement pour annoter (sauvegarde chiffrée)</div>';
@@ -586,7 +606,8 @@ function trashHtml() {
   const list = trashNext(S.trashExpanded ? 12 : 2, S.config);
   let inner = '<form class="flex gap2" data-act="add-trash">' +
     '<input id="trash-input" name="t" placeholder="01/12 jaune — correction / ajout" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-trash"] || "") + '">' +
-    '<button class="btn primary" type="submit">+</button></form>' +
+    editCtl("trash") +
+    '<button class="btn primary" type="submit">' + submitLbl("trash") + "</button></form>" +
     (S.trashHint ? '<div class="small hint">' + esc(S.trashHint) + "</div>" : "");
 
   if (!list.length) {
@@ -608,6 +629,7 @@ function trashHtml() {
         (tnotes[tk] ? ' <span title="annoté">📝</span>' : "") +
         badge(tg.txt, tg.color) +
         "</button>" +
+        editBtn("edit-trash", { "data-date": t.date, "data-type": t.type }, "cette collecte") +
         delBtn("trash-del", { "data-date": t.date, "data-type": t.type }, "cette collecte") + "</div>";
     });
     inner += moreBlock("trash-more", S.trashExpanded, items);
@@ -656,7 +678,8 @@ function crecheHtml() {
   const notes = S.config.creche_notes || {};
   let inner = '<form class="flex gap2" data-act="add-creche">' +
     '<input id="creche-input" name="t" placeholder="12/11 fermeture journée pédagogique" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-creche"] || "") + '">' +
-    '<button class="btn primary" type="submit">+</button></form>' +
+    editCtl("creche") +
+    '<button class="btn primary" type="submit">' + submitLbl("creche") + "</button></form>" +
     (S.crecheHint ? '<div class="small hint">' + esc(S.crecheHint) + "</div>" : "");
 
   if (!list.length) {
@@ -679,6 +702,7 @@ function crecheHtml() {
         '<span class="small" style="font-weight:700;color:' + meta.color + ';flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.label) + "</span>" +
         (notes[c.id] ? ' <span title="annoté">📝</span>' : "") +
         '<span style="margin-left:auto">' + badge(tag, highlight ? meta.color : undefined) + "</span></button>" +
+        editBtn("edit-creche", { "data-id": c.id }, "cette ligne") +
         delBtn("creche-del", { "data-id": c.id }, "cette ligne") + "</div>";
     });
     inner += moreBlock("creche-more", S.crecheExpanded, items);
@@ -703,12 +727,14 @@ function notePopupHtml() {
 }
 function notesHtml() {
   const notes = S.config.notes || [];
+  const nsel = (v) => S.editing && S.editing.kind === "note" && S.editing.cat === v ? " selected" : "";
   let inner = '<form class="flex gap2" data-act="add-note">' +
     '<select name="cat">' +
-    '<option value="general">Général</option><option value="maison">Maison</option>' +
-    '<option value="reseau">Réseau</option><option value="perso">Perso</option></select>' +
-    '<input name="t" placeholder="Nouvelle note…" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-note"] || "") + '">' +
-    '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>";
+    '<option value="general"' + nsel("general") + '>Général</option><option value="maison"' + nsel("maison") + '>Maison</option>' +
+    '<option value="reseau"' + nsel("reseau") + '>Réseau</option><option value="perso"' + nsel("perso") + '>Perso</option></select>' +
+    '<input id="note-input" name="t" placeholder="Nouvelle note…" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-note"] || "") + '">' +
+    editCtl("note") +
+    '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">" + submitLbl("note") + "</button></form>";
   if (!notes.length) inner += '<div class="muted small">Aucune note.</div>';
   notes.forEach((n, i) => {
     const st = CAT_STYLE[n.cat] || CAT_STYLE.general;
@@ -716,6 +742,7 @@ function notesHtml() {
       '<span class="cat" style="background:' + st[0] + ";color:" + st[1] + '">' + esc(n.cat) + "</span>" +
       '<span class="small" style="flex:1;min-width:0">' + esc(n.text) + "</span>" +
 
+      editBtn("edit-note", { "data-cat": n.cat || "general", "data-text": n.text }, "cette note") +
       delBtn("note-del", { "data-i": i }, "cette note") + "</div>";
   });
   return panel("p-notes", "Pense-bête", inner);
@@ -816,6 +843,11 @@ function render() {
     S.errFocus = null;
     if (el) { try { el.focus(); el.select(); } catch (e) {} }
   }
+  if (S.editFocus) {
+    const el = document.getElementById(S.editFocus);
+    S.editFocus = null;
+    if (el) { try { el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+  }
 }
 
 /* ===== interactions ===== */
@@ -830,6 +862,22 @@ function backdropClose(ev, sel, onClose) {
 const NOTE_FIELDS = { creche: "creche_notes", event: "event_notes", trash: "trash_notes" };
 function eventKey(e) { return e.date + "|" + (e.time || "") + "|" + e.title; }
 function trashKey(t) { return t.date + "|" + t.type; }
+function startEdit(kind, value, key) {
+  if (S.editing) delete S.drafts["add-" + S.editing.kind];
+  S.editing = Object.assign({ kind: kind }, key || {});
+  S.drafts["add-" + kind] = value;
+  S.eventHint = ""; S.trashHint = ""; S.crecheHint = "";
+  S.editFocus = kind + "-input";
+  render();
+}
+function editMissing(kind, hint) {
+  if (kind === "event") S.eventHint = hint;
+  else if (kind === "trash") S.trashHint = hint;
+  else if (kind === "creche") S.crecheHint = hint;
+  delete S.drafts["add-" + kind];
+  S.editing = null;
+  render();
+}
 function noteTarget(kind, key) {
   if (kind === "creche") {
     const c = crecheNext(50, S.config).find(x => x.id === key);
@@ -948,6 +996,27 @@ const CLICK = {
         events: (c.events || []).filter(e => !(e.date === d && (e.time || "") === tm && e.title === ti)) });
     });
   },
+  "edit-event": (t) => startEdit("event",
+    dmFromYmd(t.dataset.d) + (t.dataset.tm ? " " + t.dataset.tm : "") + " " + t.dataset.title,
+    { d: t.dataset.d, tm: t.dataset.tm, title: t.dataset.title }),
+  "edit-trash": (t) => startEdit("trash",
+    dmFromYmd(t.dataset.date) + " " + (TRASH_WORD[t.dataset.type] || t.dataset.type),
+    { d: t.dataset.date, type: t.dataset.type }),
+  "edit-creche": (t) => {
+    const c = crecheAll(S.config).find(x => x && x.id === t.dataset.id);
+    if (!c) return;
+    const tp = c.type === "evenement" ? "évènement " : "fermeture ";
+    const line = c.start === c.end
+      ? dmFromYmd(c.start) + (c.time ? " " + c.time : "") + " " + tp + c.label
+      : dmFromYmd(c.start) + " → " + dmFromYmd(c.end) + " " + tp + c.label;
+    startEdit("creche", line, { id: c.id });
+  },
+  "edit-course": (t) => startEdit("course", t.dataset.text, { text: t.dataset.text }),
+  "edit-note": (t) => startEdit("note", t.dataset.text, { cat: t.dataset.cat, text: t.dataset.text }),
+  "edit-cancel": () => {
+    if (S.editing) { delete S.drafts["add-" + S.editing.kind]; S.editing = null; }
+    render();
+  },
 };
 
 const CHANGE = {
@@ -977,7 +1046,16 @@ const SUBMIT = {
   "add-course": (fd) => {
     const t = String(fd.get("t") || "").trim();
     S.drafts["add-course"] = t;
-    if (t) editConfig(c => Object.assign({}, c, { courses: [].concat(c.courses || [], [{ text: t, done: false }]) }));
+    if (!t) return;
+    if (S.editing && S.editing.kind === "course") {
+      const ed = S.editing;
+      const i = (S.config.courses || []).findIndex(x => x && x.text === ed.text);
+      if (i < 0) { editMissing("course", ""); return; }
+      S.editing = null; delete S.drafts["add-course"];
+      editConfig(c => Object.assign({}, c, { courses: (c.courses || []).map((x, j) => j === i ? { text: t, done: x.done } : x) }));
+      return;
+    }
+    editConfig(c => Object.assign({}, c, { courses: [].concat(c.courses || [], [{ text: t, done: false }]) }));
   },
   "add-trash": (fd) => {
     const raw = String(fd.get("t") || "").trim();
@@ -985,6 +1063,21 @@ const SUBMIT = {
     const parsed = raw ? parseTrashLine(raw) : null;
     if (!parsed) { S.trashHint = "Format : jj/mm jaune — ou jj/mm marron (tri, om, pneus acceptés)"; S.errFocus = "trash-input"; return; }
     S.trashHint = "";
+    if (S.editing && S.editing.kind === "trash") {
+      const ed = S.editing;
+      const i = (S.config.trash || []).findIndex(x => x && x.date === ed.d && String(x.type) === ed.type);
+      if (i < 0) { editMissing("trash", "Ligne introuvable, modification annulée"); return; }
+      S.editing = null; delete S.drafts["add-trash"];
+      editConfig(c => {
+        const items = (c.trash || []).map((x, j) => j === i ? { date: parsed.date, type: parsed.type } : x)
+          .filter((x, j, a) => a.findIndex(y => y.date === x.date && String(y.type) === x.type) === j);
+        const tn = Object.assign({}, c.trash_notes || {});
+        const ok = ed.d + "|" + ed.type, nk = parsed.date + "|" + parsed.type;
+        if (tn[ok] !== undefined) { tn[nk] = tn[ok]; delete tn[ok]; }
+        return Object.assign({}, c, { trash: items, trash_notes: tn });
+      });
+      return;
+    }
     editConfig(c => withTrash(c, items =>
       items.filter(x => !(x.date === parsed.date && x.type === parsed.type)).concat([parsed])));
   },
@@ -994,6 +1087,19 @@ const SUBMIT = {
     const parsed = raw ? parseCrecheLine(raw) : null;
     if (!parsed) { S.crecheHint = "Format : jj/mm type libellé · ou jj/mm → jj/mm fermeture libellé (type : fermeture ou evenement)"; S.errFocus = "creche-input"; return; }
     S.crecheHint = "";
+    if (S.editing && S.editing.kind === "creche") {
+      const ed = S.editing;
+      if (crecheAll(S.config).findIndex(x => x && x.id === ed.id) < 0) { editMissing("creche", "Ligne introuvable, modification annulée"); return; }
+      S.editing = null; delete S.drafts["add-creche"];
+      editConfig(c => {
+        const cn = Object.assign({}, c.creche_notes || {});
+        if (cn[ed.id] !== undefined) { cn[parsed.id] = cn[ed.id]; delete cn[ed.id]; }
+        return Object.assign({}, c, {
+          creche: [].concat(crecheAll(c).filter(x => x.id !== ed.id && x.id !== parsed.id), [parsed]),
+          creche_notes: cn });
+      });
+      return;
+    }
     editConfig(c => Object.assign({}, c, { creche: [].concat(crecheAll(c).filter(x => x.id !== parsed.id), [parsed]) }));
   },
   "add-event": (fd) => {
@@ -1002,15 +1108,37 @@ const SUBMIT = {
     const parsed = t ? parseEventLine(t) : null;
     if (!parsed) { S.eventHint = "Format : jj/mm [hh:mm] texte libre — ex : 25/11 7h45 rdv médecin ; date obligatoire, heure optionnelle."; S.errFocus = "event-input"; return; }
     S.eventHint = "";
+    if (S.editing && S.editing.kind === "event") {
+      const ed = S.editing;
+      const i = (S.config.events || []).findIndex(e => e && e.date === ed.d && (e.time || "") === ed.tm && e.title === ed.title);
+      if (i < 0) { editMissing("event", "Ligne introuvable, modification annulée"); return; }
+      S.editing = null; delete S.drafts["add-event"];
+      editConfig(c => {
+        const en = Object.assign({}, c.event_notes || {});
+        const ok = ed.d + "|" + ed.tm + "|" + ed.title;
+        const nk = parsed.date + "|" + (parsed.time || "") + "|" + parsed.title;
+        if (en[ok] !== undefined) { en[nk] = en[ok]; delete en[ok]; }
+        return Object.assign({}, c, { events: (c.events || []).map((e, j) => j === i ? parsed : e), event_notes: en });
+      });
+      return;
+    }
     editConfig(c => Object.assign({}, c, { events: [].concat(c.events || [], [parsed]) }));
   },
   "add-note": (fd) => {
     const t = String(fd.get("t") || "").trim();
     S.drafts["add-note"] = t;
     const cat = String(fd.get("cat") || "general");
-    if (t) editConfig(c => Object.assign({}, c, { notes: [].concat([{ cat: cat, text: t, done: false }], c.notes || []) }));
+    if (!t) return;
+    if (S.editing && S.editing.kind === "note") {
+      const ed = S.editing;
+      const i = (S.config.notes || []).findIndex(n => n && (n.cat || "general") === ed.cat && n.text === ed.text);
+      if (i < 0) { editMissing("note", ""); return; }
+      S.editing = null; delete S.drafts["add-note"];
+      editConfig(c => Object.assign({}, c, { notes: (c.notes || []).map((n, j) => j === i ? { cat: cat, text: t, done: n.done } : n) }));
+      return;
+    }
+    editConfig(c => Object.assign({}, c, { notes: [].concat([{ cat: cat, text: t, done: false }], c.notes || []) }));
   },
-
   "note-save": (fd) => {
     const txt = String(fd.get("t") || "").trim();
     const p = S.notePopup;
