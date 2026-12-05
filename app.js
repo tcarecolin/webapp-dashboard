@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.8";
+const APP_VERSION = "v1.3.9";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -119,7 +119,7 @@ const S = {
   unlockError: null, showSettings: false, syncState: "idle", lastSync: null,
   folded: load("dash-folded", {}), deploySha: null, deployTried: false,
   wx: null, wxErr: null, geoEditing: false, cityDraft: "", geoErr: null,
-  dirtyTimer: null, eventHint: "", trashExpanded: false,
+  dirtyTimer: null, eventHint: "", trashExpanded: false, editSeq: 0, errFocus: null,
   crecheExpanded: false, notePopup: null, noteDraft: "", crecheHint: "",
   drafts: {},
 
@@ -264,6 +264,7 @@ async function loadBlob() {
 async function push() {
   if (!S.pwd || !ghOk() || S.locked) return;
   S.syncState = "syncing"; render();
+  const seq = S.editSeq;
   try {
     const json = JSON.stringify(S.config, null, 2);
     const contentB64 = toB64(enc.encode(await encryptConfigOpenssl(json, S.pwd)));
@@ -280,6 +281,28 @@ async function push() {
     S.syncState = "idle";
     S.drafts = {};
     S.lastSync = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    try { if (S.editSeq === seq) localStorage.removeItem("dash-pending"); } catch (e2) {}
+  } catch (e) {
+    S.syncState = "error";
+  }
+  render();
+}
+
+async function replayPending() {
+  if (S.locked || !S.pwd || !ghOk()) return;
+  let b64 = null;
+  try { b64 = localStorage.getItem("dash-pending"); } catch (e) {}
+  if (!b64) return;
+  S.syncState = "syncing"; render();
+  try {
+    const r = await ghGet(S.cred);
+    const newSha = await ghPut(S.cred, b64, r.sha, "MAJ dashboard");
+    S.cipherB64 = b64; S.sha = newSha;
+    S.config = Object.assign({}, DEMO_CONFIG, await decryptConfig(b64, S.pwd));
+    S.syncState = "idle";
+    S.drafts = {};
+    S.lastSync = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    try { if (localStorage.getItem("dash-pending") === b64) localStorage.removeItem("dash-pending"); } catch (e) {}
   } catch (e) {
     S.syncState = "error";
   }
@@ -288,8 +311,15 @@ async function push() {
 
 function editConfig(fn, touchedGeo) {
   S.config = fn(S.config);
+  S.editSeq++;
   if (S.dirtyTimer) clearTimeout(S.dirtyTimer);
   S.dirtyTimer = setTimeout(() => { S.dirtyTimer = null; push(); }, 1500);
+  if (S.pwd && ghOk()) {
+    const json = JSON.stringify(S.config, null, 2);
+    encryptConfigOpenssl(json, S.pwd).then(function (b) {
+      try { localStorage.setItem("dash-pending", toB64(enc.encode(b))); } catch (e) {}
+    });
+  }
   render();
   if (touchedGeo) fetchWeather();
 }
@@ -524,7 +554,7 @@ function eventsHtml() {
     .sort((a, b) => a.ts - b.ts);
   const enotes = S.config.event_notes || {};
   let inner = '<form class="flex gap2" data-act="add-event">' +
-    '<input name="t" placeholder="25/11 7h45 rdv médecin — ou « 25/11 soirée »" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-event"] || "") + '">' +
+    '<input id="event-input" name="t" placeholder="25/11 7h45 rdv médecin — ou « 25/11 soirée »" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-event"] || "") + '">' +
     '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">+</button></form>" +
     (S.eventHint ? '<div class="small hint">' + esc(S.eventHint) + "</div>" : "");
   if (!items.length) inner += '<div class="muted small">Aucun événement à venir.</div>';
@@ -555,7 +585,7 @@ function trashHtml() {
 
   const list = trashNext(S.trashExpanded ? 12 : 2, S.config);
   let inner = '<form class="flex gap2" data-act="add-trash">' +
-    '<input name="t" placeholder="01/12 jaune — correction / ajout" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-trash"] || "") + '">' +
+    '<input id="trash-input" name="t" placeholder="01/12 jaune — correction / ajout" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-trash"] || "") + '">' +
     '<button class="btn primary" type="submit">+</button></form>' +
     (S.trashHint ? '<div class="small hint">' + esc(S.trashHint) + "</div>" : "");
 
@@ -625,7 +655,7 @@ function crecheHtml() {
   const list = crecheNext(S.crecheExpanded ? 12 : 2, S.config);
   const notes = S.config.creche_notes || {};
   let inner = '<form class="flex gap2" data-act="add-creche">' +
-    '<input name="t" placeholder="12/11 fermeture journée pédagogique" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-creche"] || "") + '">' +
+    '<input id="creche-input" name="t" placeholder="12/11 fermeture journée pédagogique" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-creche"] || "") + '">' +
     '<button class="btn primary" type="submit">+</button></form>' +
     (S.crecheHint ? '<div class="small hint">' + esc(S.crecheHint) + "</div>" : "");
 
@@ -781,6 +811,11 @@ function render() {
     '<footer id="dash-foot" class="muted small" style="margin:1.4rem 0 .4rem;text-align:center;opacity:.7">dashboard ' +
     APP_VERSION + (S.deploySha ? " · repo@" + S.deploySha : "") + "</footer>" +
     (S.showSettings ? settingsHtml() : "");
+  if (S.errFocus) {
+    const el = document.getElementById(S.errFocus);
+    S.errFocus = null;
+    if (el) { try { el.focus(); el.select(); } catch (e) {} }
+  }
 }
 
 /* ===== interactions ===== */
@@ -834,6 +869,7 @@ const CLICK = {
   "close-settings": () => { S.showSettings = false; },
 
   "lock": () => {
+    flushPendingWrite();
     S.pwd = null; setSessionPwd(null); S.locked = true;
     S.config = DEMO_CONFIG; S.source = "demo";
     S.syncState = "idle"; S.lastSync = null; S.wx = null;
@@ -947,7 +983,7 @@ const SUBMIT = {
     const raw = String(fd.get("t") || "").trim();
     S.drafts["add-trash"] = raw;
     const parsed = raw ? parseTrashLine(raw) : null;
-    if (!parsed) { S.trashHint = "Format : jj/mm jaune — ou jj/mm marron (tri, om, pneus acceptés)"; return; }
+    if (!parsed) { S.trashHint = "Format : jj/mm jaune — ou jj/mm marron (tri, om, pneus acceptés)"; S.errFocus = "trash-input"; return; }
     S.trashHint = "";
     editConfig(c => withTrash(c, items =>
       items.filter(x => !(x.date === parsed.date && x.type === parsed.type)).concat([parsed])));
@@ -956,7 +992,7 @@ const SUBMIT = {
     const raw = String(fd.get("t") || "").trim();
     S.drafts["add-creche"] = raw;
     const parsed = raw ? parseCrecheLine(raw) : null;
-    if (!parsed) { S.crecheHint = "Format : jj/mm type libellé · ou jj/mm → jj/mm fermeture libellé (type : fermeture ou evenement)"; return; }
+    if (!parsed) { S.crecheHint = "Format : jj/mm type libellé · ou jj/mm → jj/mm fermeture libellé (type : fermeture ou evenement)"; S.errFocus = "creche-input"; return; }
     S.crecheHint = "";
     editConfig(c => Object.assign({}, c, { creche: [].concat(crecheAll(c).filter(x => x.id !== parsed.id), [parsed]) }));
   },
@@ -964,7 +1000,7 @@ const SUBMIT = {
     const t = String(fd.get("t") || "").trim();
     S.drafts["add-event"] = t;
     const parsed = t ? parseEventLine(t) : null;
-    if (!parsed) { S.eventHint = "Format : jj/mm [hh:mm] texte libre — ex : 25/11 7h45 rdv médecin ; date obligatoire, heure optionnelle."; return; }
+    if (!parsed) { S.eventHint = "Format : jj/mm [hh:mm] texte libre — ex : 25/11 7h45 rdv médecin ; date obligatoire, heure optionnelle."; S.errFocus = "event-input"; return; }
     S.eventHint = "";
     editConfig(c => Object.assign({}, c, { events: [].concat(c.events || [], [parsed]) }));
   },
@@ -996,6 +1032,7 @@ const SUBMIT = {
 /* ===== rafraîchissement périodique ===== */
 function doRefresh() {
   if (flushPendingWrite()) return;
+  if (S.syncState === "error" && localStorage.getItem("dash-pending")) { replayPending(); return; }
   loadBlob().then(b64 => {
     if (!b64) { if (S.unlockError) render(); return; }
     if (S.pwd) return decryptConfig(b64, S.pwd).then(c => {
@@ -1020,6 +1057,10 @@ function stopPolling() {
 async function pollTick() {
   if (S.locked || !S.pwd || !ghOk()) return stopPolling();
   if (S.dirtyTimer || S.busy || S.syncState === "syncing" || S.notePopup || S.showSettings) return;
+  if (S.syncState === "error") {
+    if (localStorage.getItem("dash-pending")) replayPending(); else push();
+    return;
+  }
   const el = document.activeElement;
   if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
   try {
@@ -1052,6 +1093,7 @@ async function doUnlock(pwd) {
       fetchDeploySha();
       fetchWeather();
       startPolling();
+      replayPending();
     }
   } catch (err) {
     S.unlockError = "Echec du deverrouillage [" + err.name + " | " + err.message + "]";
