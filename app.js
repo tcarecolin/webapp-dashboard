@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.12";
+const APP_VERSION = "v1.3.13";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -591,7 +591,7 @@ function coursesHtml() {
   const items = S.config.courses || [];
   const remaining = items.filter(c => !c.done).length;
   let inner = '<form class="flex gap2" data-act="add-course">' +
-    '<input id="course-input" name="t" placeholder="Ajouter (ex : œufs)…" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-course"] || "") + '">' +
+    '<input id="course-input" name="t" placeholder="Ajouter (ex : œufs, pain, coca…)" style="flex:1" autocomplete="off" value="' + esc(S.drafts["add-course"] || "") + '">' +
     editCtl("course") +
     '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">" + submitLbl("course") + "</button></form>";
   if (remaining > 0) inner += '<div class="small muted" style="margin:.4rem 0">' + remaining + " article" + (remaining > 1 ? "s" : "") + " à acheter</div>";
@@ -1150,7 +1150,9 @@ const SUBMIT = {
       editConfig(c => Object.assign({}, c, { courses: (c.courses || []).map((x, j) => j === i ? { text: t, done: x.done } : x) }));
       return;
     }
-    editConfig(c => Object.assign({}, c, { courses: [].concat(c.courses || [], [{ text: t, done: false }]) }));
+    const parts = t.split(",").map(x => x.trim()).filter(Boolean);
+    if (!parts.length) return;
+    editConfig(c => Object.assign({}, c, { courses: [].concat(c.courses || [], parts.map(x => ({ text: x, done: false }))) }));
   },
   "add-trash": (fd) => {
     const raw = String(fd.get("t") || "").trim();
