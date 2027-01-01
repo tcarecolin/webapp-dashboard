@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.13";
+const APP_VERSION = "v1.3.14";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -646,7 +646,7 @@ function eventsHtml() {
 }
 function trashHtml() {
 
-  const list = trashNext(S.trashExpanded ? 12 : 2, S.config);
+  const list = trashNext(S.trashExpanded ? 400 : 2, S.config);
   let inner = '<form class="flex gap2" data-act="add-trash">' +
     '<input id="trash-input" name="t" placeholder="01/12 jaune — correction / ajout" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-trash"] || "") + '">' +
     editCtl("trash") +
