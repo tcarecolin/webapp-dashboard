@@ -3,7 +3,7 @@
 if (window.top && window.top !== window) { try { window.top.location = window.self.location; } catch (e) {} }
 
 /* ===== constantes et données ===== */
-const APP_VERSION = "v1.3.14";
+const APP_VERSION = "v1.3.15";
 const APP_REPO_PATH = "webapp/index.html";
 const PBKDF2_ITERATIONS = 250000;
 
@@ -125,7 +125,7 @@ const S = {
   wx: null, wxErr: null, geoEditing: false, cityDraft: "", geoErr: null,
   dirtyTimer: null, eventHint: "", trashExpanded: false, editSeq: 0, errFocus: null,
   editing: null, editFocus: null,
-  crecheExpanded: false, notePopup: null, noteDraft: "", crecheHint: "",
+  crecheExpanded: false, notePopup: null, noteDraft: "", crecheHint: "", birthdayHint: "",
   drafts: {},
 
   linksEditing: false, linksDraft: "",
@@ -570,6 +570,18 @@ function upcoming48() {
       ongoing: isToday && !!e.time, startTs: ts,
     });
   });
+
+  (S.config.birthdays || []).forEach(b => {
+    const nx = birthdayNext(b);
+    if (!nx || nx.days > 1) return;
+    const tg = dayTag(nx.days);
+    out.push({
+      key: "b-" + b.md + "-" + b.name, picto: "🎂", color: "#a78bfa",
+      when: nx.d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }),
+      label: "anniversaire " + b.name, tag: tg.txt, tagColor: tg.color,
+      ongoing: nx.days === 0, startTs: nx.d.getTime(),
+    });
+  });
   return out.sort((a, b) => a.startTs - b.startTs);
 }
 function upcomingHtml(list) {
@@ -583,7 +595,7 @@ function upcomingHtml(list) {
       '<span class="small" style="font-weight:700;color:' + u.color + '">' + esc(u.label) + "</span>" +
       '<span style="margin-left:auto">' + badge(u.tag, u.tagColor) + "</span></div>"
     ).join("") +
-    '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">évènements des 48 prochaines heures · poubelles, crèche et rdv</div>';
+    '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">évènements des 48 prochaines heures · poubelles, crèche, rdv et anniversaires</div>';
   }
   return panel("p-a-venir", "Bientôt (48h)", inner);
 }
@@ -631,7 +643,7 @@ function eventsHtml() {
     const ek = eventKey(e);
     inner += '<div class="flex" style="margin-bottom:.2rem;align-items:stretch">' +
       '<button type="button" data-act="note-open" data-kind="event" data-key="' + esc(ek) + '" class="' + cls + '"' +
-      ' style="flex:1;min-width:0;cursor:pointer;text-align:left;border:0;font:inherit;color:inherit">' +
+      ' style="flex:1;min-width:0;cursor:pointer;text-align:left;border:0;font:inherit;' + (isPast ? "color:var(--muted-foreground)" : "color:inherit") + '">' +
       (isPast ? "✔️" : isToday ? "📌" : "📆") +
       ' <b style="font-variant-numeric:tabular-nums" class="small">' + new Date(e.ts).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) +
       (e.time ? " · " + esc(e.time) : "") + '</b><span class="small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.title) + "</span>" +
@@ -643,6 +655,54 @@ function eventsHtml() {
   });
   inner += '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">clique un évènement pour annoter (sauvegarde chiffrée)</div>';
   return panel("p-events", "Événements à venir", inner);
+}
+function parseBirthdayLine(raw) {
+  const m = String(raw).trim().match(/^(.+?)\s+(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/);
+  if (!m) return null;
+  const name = m[1].trim();
+  const d = parseInt(m[2], 10), mo = parseInt(m[3], 10);
+  if (!name || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const chk = new Date(2000, mo - 1, d);
+  if (chk.getDate() !== d || chk.getMonth() !== mo - 1) return null;
+  const year = m[4] === undefined ? null : (m[4].length === 2 ? (parseInt(m[4], 10) <= 29 ? "20" + m[4] : "19" + m[4]) : m[4]);
+  return { name: name, md: String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0"), year: year };
+}
+function birthdayNext(b) {
+  if (!b || !b.md) return null;
+  const p = b.md.split("-");
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  for (let y = today.getFullYear(); y <= today.getFullYear() + 1; y++) {
+    const d = new Date(y, parseInt(p[0], 10) - 1, parseInt(p[1], 10));
+    if (!isNaN(d.getTime()) && d.getTime() >= today.getTime()) {
+      return { d: d, days: Math.round((d.getTime() - today.getTime()) / 86400000) };
+    }
+  }
+  return null;
+}
+function birthdayLine(b) {
+  return b.name + " " + b.md.slice(3, 5) + "/" + b.md.slice(0, 2) + (b.year ? "/" + b.year : "");
+}
+function birthdaysHtml() {
+  const items = (S.config.birthdays || []).slice().sort((a, b) => String(a.md).localeCompare(String(b.md)));
+  let inner = '<form class="flex gap2" data-act="add-birthday">' +
+    '<input id="birthday-input" name="t" placeholder="Nom 25/12 · ou Nom 25/12/1998" autocomplete="off" style="flex:1" value="' + esc(S.drafts["add-birthday"] || "") + '">' +
+    editCtl("birthday") +
+    '<button class="btn primary" type="submit" ' + (S.busy ? "disabled" : "") + ">" + submitLbl("birthday") + "</button></form>" +
+    (S.birthdayHint ? '<div class="small hint">' + esc(S.birthdayHint) + "</div>" : "");
+  if (!items.length) inner += '<div class="muted small">Aucun anniversaire enregistré.</div>';
+  items.forEach(b => {
+    const nx = birthdayNext(b);
+    const tg = nx ? dayTag(nx.days) : null;
+    inner += '<div class="flex list-row">' +
+      '<span class="item plain" style="--row-accent:#a78bfa;flex:1;min-width:0;cursor:default">🎂' +
+      ' <b class="small" style="font-variant-numeric:tabular-nums">' + esc(b.md.slice(3, 5) + "/" + b.md.slice(0, 2) + (b.year ? "/" + b.year : "")) + '</b>' +
+      '<span class="small" style="font-weight:700;color:#a78bfa;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(b.name) + "</span>" +
+      (tg ? badge(tg.txt, tg.color) : "") + "</span>" +
+      editBtn("edit-birthday", { "data-name": b.name, "data-md": b.md }, "cet anniversaire") +
+      delBtn("birthday-del", { "data-name": b.name, "data-md": b.md }, "cet anniversaire") + "</div>";
+  });
+  inner += '<div class="small muted" style="opacity:.65;font-size:.65rem;margin-top:.3rem">format : Nom jj/mm ou jj/mm/aaaa · le 🎂 s\'affiche dans Bientôt la veille et le jour J</div>';
+  return panel("p-birthdays", "Anniversaires", inner);
 }
 function trashHtml() {
 
@@ -923,6 +983,7 @@ function render() {
     rowHtml("#e879f9", "", eventsHtml()) +
     rowHtml("#dc2626", "", trashHtml()) +
     rowHtml("#f472b6", "", crecheHtml()) +
+    rowHtml("#a78bfa", "", birthdaysHtml()) +
     (S.notePopup ? notePopupHtml() : "") +
     rowHtml("#38bdf8", "",
       '<div class="grid2">' + notesHtml() + linksHtml() + "</div>") +
@@ -958,7 +1019,7 @@ function startEdit(kind, value, key) {
   if (S.editing) delete S.drafts["add-" + S.editing.kind];
   S.editing = Object.assign({ kind: kind }, key || {});
   S.drafts["add-" + kind] = value;
-  S.eventHint = ""; S.trashHint = ""; S.crecheHint = "";
+  S.eventHint = ""; S.trashHint = ""; S.crecheHint = ""; S.birthdayHint = "";
   S.editFocus = kind + "-input";
   render();
 }
@@ -966,6 +1027,7 @@ function editMissing(kind, hint) {
   if (kind === "event") S.eventHint = hint;
   else if (kind === "trash") S.trashHint = hint;
   else if (kind === "creche") S.crecheHint = hint;
+  else if (kind === "birthday") S.birthdayHint = hint;
   delete S.drafts["add-" + kind];
   S.editing = null;
   render();
@@ -1018,7 +1080,7 @@ const CLICK = {
     S.syncState = "idle"; S.lastSync = null; S.wx = null;
 
     S.wxErr = null; S.geoErr = null; S.eventHint = ""; S.trashHint = "";
-    S.crecheHint = ""; S.unlockError = null; S.drafts = {};
+    S.crecheHint = ""; S.birthdayHint = ""; S.unlockError = null; S.drafts = {};
 
     stopPolling();
   },
@@ -1090,6 +1152,12 @@ const CLICK = {
         event_notes: notes,
         events: (c.events || []).filter(e => !(e.date === d && (e.time || "") === tm && e.title === ti)) });
     });
+  },
+  "birthday-del": (t) => editConfig(c => Object.assign({}, c, {
+    birthdays: (c.birthdays || []).filter(b => !(b.name === t.dataset.name && b.md === t.dataset.md)) })),
+  "edit-birthday": (t) => {
+    const b = (S.config.birthdays || []).find(x => x && x.name === t.dataset.name && x.md === t.dataset.md);
+    if (b) startEdit("birthday", birthdayLine(b), { name: b.name, md: b.md });
   },
   "edit-event": (t) => startEdit("event",
     dmFromYmd(t.dataset.d) + (t.dataset.tm ? " " + t.dataset.tm : "") + " " + t.dataset.title,
@@ -1221,6 +1289,22 @@ const SUBMIT = {
     }
     editConfig(c => Object.assign({}, c, { events: [].concat(c.events || [], [parsed]) }));
   },
+  "add-birthday": (fd) => {
+    const t = String(fd.get("t") || "").trim();
+    S.drafts["add-birthday"] = t;
+    const parsed = t ? parseBirthdayLine(t) : null;
+    if (!parsed) { S.birthdayHint = "Format : Nom jj/mm — ex : Jean 25/12 ; année optionnelle 25/12/1998 ou 25/12/98"; S.errFocus = "birthday-input"; return; }
+    S.birthdayHint = "";
+    if (S.editing && S.editing.kind === "birthday") {
+      const ed = S.editing;
+      const i = (S.config.birthdays || []).findIndex(x => x && x.name === ed.name && x.md === ed.md);
+      if (i < 0) { editMissing("birthday", "Ligne introuvable, modification annulée"); return; }
+      S.editing = null; delete S.drafts["add-birthday"];
+      editConfig(c => Object.assign({}, c, { birthdays: (c.birthdays || []).map((x, j) => j === i ? parsed : x) }));
+      return;
+    }
+    editConfig(c => Object.assign({}, c, { birthdays: [].concat(c.birthdays || [], [parsed]) }));
+  },
   "add-note": (fd) => {
     const t = String(fd.get("t") || "").trim();
     S.drafts["add-note"] = t;
@@ -1314,7 +1398,7 @@ async function doUnlock(pwd) {
     } else {
       const c = await decryptConfig(b64, pwd);
       S.pwd = pwd; setSessionPwd(pwd); S.config = Object.assign({}, DEMO_CONFIG, c);
-      S.source = "github"; S.locked = false; S.unlockError = null; S.wx = null; S.eventHint = "";
+      S.source = "github"; S.locked = false; S.unlockError = null; S.wx = null; S.eventHint = ""; S.birthdayHint = "";
       fetchDeploySha();
       fetchWeather();
       startPolling();
